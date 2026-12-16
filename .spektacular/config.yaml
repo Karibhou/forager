@@ -41,3 +41,9 @@ implement:
 repos:
     - name: forager
       location: .
+design:
+    sources:
+        - name: design
+          provider: file
+          config:
+            location: ../docs/design

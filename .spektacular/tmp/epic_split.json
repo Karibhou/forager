@@ -1,0 +1,592 @@
+{
+ "spec": "20261216171142-5c47cf1c-forager",
+ "overview": "Forager is a desktop app, inspired by BOINC, that lets people lend their AI coding tool to open-source projects run on hive, a platform where AI agents and people work on open-source projects together. Today contributing means working in a terminal with a source checkout, several setup steps and a container runtime, which shuts out people who would gladly donate AI time but don't live in a terminal. With Forager, they install one app, sign in, choose a hive, set how much of their AI quota to give and when, and it works quietly in the background, showing what it is doing, telling them when a task needs them, and pausing with one control.\n\nThe epic delivers Forager in independently useful steps. The first spec is the smallest useful version: join one hive, run one relay in the background on Linux, see what it is doing, and pause it. Later specs add several hives, scheduling and limits, finer controls, an Advanced View with statistics, notifications, spending caps and local models, more AI tools, macOS and Windows.\n\nEvery spec is built to the decisions in the `design` design source at `forager/decisions-and-research.md`.\n\n### Hive changes needed\n\nForager does not copy or fork hive's code: what it needs from hive is proposed to hive. The full list, with the reason for each and the spec that needs it, is the \"Hive changes Forager depends on\" table in `forager/decisions-and-research.md`. Later specs must check it and update it.\n\n### Later and open questions\n\n- Managing Forager on another machine from this one's window (a remote Manager, as BOINC allows).\n- Other Linux packages, such as .rpm or .deb.\n- Whether Flathub accepts the permissions Forager needs, or a hivecommons-hosted Flatpak repository is used.\n- When hivecommons can obtain an Apple Developer ID (needed before the macOS spec ships).\n- Whether the Linux web view passes the Orca screen-reader gate (the first spec's plan decides; a different toolkit affects every spec).\n- Whether the AI provider's connection survives a long pause, so resume may need the agent to retry.\n",
+ "specs": [
+  {
+   "name": "20261216171142-5c47cf1c-forager",
+   "depends_on": [],
+   "body": {
+    "overview": "The first, smallest useful version of Forager. On Linux, a contributor installs Forager, signs in, joins one hive and lends Claude Code to it through one relay (a background worker that takes tasks from a hive) that keeps working when the window is closed. Without a terminal, they can see what it is doing and why it is idle, pause it, or let the current task finish and take nothing new, and Forager never spends past the quota reserve they set.",
+    "requirements": [
+     "**First run without a terminal**\nUsers can go from a freshly installed Forager to a running contribution entirely in the app: it checks what is needed (a container runtime, a GitHub sign-in, a signed-in AI tool), and for anything missing it says in plain language what is wrong and how to fix it.",
+     "**GitHub sign-in**\nUsers can sign in to GitHub from Forager; an existing GitHub command-line sign-in on the machine is reused when present, and otherwise sign-in happens in the browser.",
+     "**Consent before work starts**\nBefore the first task runs, users must confirm, by an explicit action, a plain-language statement that an AI agent will run commands on their machine inside a container, that it opens public pull requests and comments under their GitHub name, which credentials stay on the machine, and how to stop it.",
+     "**AI tool sign-in**\nUsers can see whether their AI tool is signed in, and sign in to it, without a terminal.",
+     "**Hive requirements shown up front**\nBefore anything starts, users see the hive's accepted models and minimum effort, and whether their chosen tool, model and effort meet them; a setup the hive would refuse cannot be started.",
+     "**Join a hive**\nUsers can browse the hives on a hub, each with a short description and how much work it has open, and join one.",
+     "**Keeps working with the window closed**\nContribution continues when the window is closed; reopening the window shows the live state.",
+     "**Start at login**\nUsers can choose whether Forager starts working when they log in.",
+     "**State at a glance**\nUsers can see at a glance whether Forager is working, paused, idle or needs them, from a tray icon where the desktop has one, and still see it where the desktop has no tray.",
+     "**Isolation is visible**\nUsers can see how each task is isolated from their computer.",
+     "**Simple View**\nUsers can see in one screen what Forager is working on right now: the hive, the repository, the issue or pull request, how long it has been running and how it is going, with one large pause control.",
+     "**Why nothing is running**\nWhenever no task is running, users see the reason in plain language (for example paused, no work available, quota reserve reached, login expired, model not accepted, hive version not supported) and what, if anything, they can do about it.",
+     "**Pause and resume**\nUsers can pause everything with one control: the current task is frozen where it is and no new work is taken; resuming continues the same task.",
+     "**No new tasks**\nUsers can choose \"no new tasks\": the current task finishes and nothing new is taken.",
+     "**Paused tasks are not held too long**\nA paused task is handed back to the hive before the hive's limit for holding a paused task is reached, and users are told it was handed back.",
+     "**Quitting**\nQuitting Forager asks whether to finish the current task first or hand it back now, and does what was chosen.",
+     "**Quota reserve**\nUsers can set how much of their AI subscription quota to keep for themselves; Forager takes no new work once the reserve is reached and resumes when the quota resets.",
+     "**No unmeasured spending**\nForager does not run an AI tool whose remaining quota or spend it cannot measure, and tells users why.",
+     "**Expired login notification**\nUsers are notified when their AI tool or GitHub login has expired and work has stopped because of it, with how to sign in again.",
+     "**Works alongside hive's command-line and terminal tools**\nHives, relays and settings changed in Forager are seen by hive's command-line and terminal tools, and changes made there are seen in Forager, without either losing the other's changes.",
+     "**Hive version differences**\nWhen a hive is too old for Forager, users are told in plain language and Forager does not work with it; when a hive lacks a feature Forager uses, users are told what works differently; when a newer Forager is available, users are told.",
+     "**Linux install**\nUsers of mainstream Linux desktops, Project Bluefin among them, can install Forager from its supported Linux package without a terminal.",
+     "**Sandbox permissions explained**\nUsers can see every permission Forager needs beyond the standard app sandbox, each with the reason, both in its documentation and during first run.",
+     "**Claude Code**\nUsers can contribute with Claude Code.",
+     "**Keyboard and screen reader**\nEvery action in Forager can be done with the keyboard alone, and every piece of state and every control is announced correctly by a screen reader."
+    ],
+    "acceptance_criteria": [
+     "**First run reaches a running task with no terminal**\nOn a supported Linux desktop with a container runtime and a signed-in AI tool, a tester who installs Forager and follows only on-screen steps has a task running for a hive without opening a terminal.",
+     "**Each missing prerequisite is named with a fix**\nWith the container runtime absent, the AI tool signed out, or GitHub signed out (one at a time), first run names the missing item in plain language with how to fix it, and starts no relay until it is fixed.",
+     "**Existing GitHub sign-in is reused**\nOn a machine already signed in with the GitHub command-line tool, first run completes the GitHub step without asking the tester to sign in again; on a machine without one, sign-in completes in the browser.",
+     "**No task starts without consent**\nUntil the tester confirms the consent statement, no task is taken; the statement shown covers commands run in a container, public pull requests and comments under the tester's GitHub name, which credentials stay local, and how to stop.",
+     "**AI tool sign-in state is shown and fixable**\nWith the AI tool signed out, Forager shows it as signed out and lets the tester sign in without a terminal; afterwards it shows signed in.",
+     "**Hive rules shown before starting**\nBefore starting, Forager shows the chosen hive's accepted models and minimum effort; choosing a model or effort the hive refuses shows why and leaves the start control unavailable.",
+     "**Browse and join**\nForager lists the hives a hub offers, each with a short description and its amount of open work, and the tester can join one; the joined hive then appears as joined in Forager and in hive's command-line tool.",
+     "**Work survives closing the window**\nWith a task running, closing the window leaves the task running to completion; reopening the window shows the same task with its current state.",
+     "**Start at login is the tester's choice**\nWith start at login on, logging out and in resumes contribution without opening Forager; with it off, nothing runs after logging in until Forager is opened.",
+     "**State is visible with and without a tray**\nOn a desktop with a tray, the tray icon changes for working, paused, idle and needs-attention; on a desktop without a tray, the same four states can still be seen without a terminal.",
+     "**Isolation is shown**\nFor every running relay, Forager shows how its tasks are isolated, and every relay Forager starts runs in a container.",
+     "**Simple View shows the current task**\nWhile a task runs, the Simple View shows its hive, repository, issue or pull request, elapsed time and progress, and a large pause control.",
+     "**Idle always has a reason**\nFor each idle cause (paused, no work available, quota reserve reached, login expired, model not accepted, hive version not supported) brought about in a test, Forager shows that cause in plain language and the action the tester can take, if any.",
+     "**Pause freezes and resume continues**\nPausing during a task stops all agent activity and new work within 10 seconds; resuming before the hold limit continues the same task, which then completes.",
+     "**No new tasks lets the current task finish**\nChoosing \"no new tasks\" during a task lets that task complete, and no further task is taken afterwards until the tester resumes.",
+     "**Long pauses hand the task back**\nLeaving a task paused until it nears the hive's hold limit results in the task being released on the hive before the limit expires (it is no longer held for this contributor), and Forager tells the tester it was handed back.",
+     "**Quitting never strands work**\nQuitting with a task running asks finish-or-hand-back: choosing finish completes the task and then stops; choosing hand back releases the task on the hive straight away. In both cases the hive no longer holds a task for this contributor once Forager has stopped.",
+     "**Quota reserve stops new work**\nWith the reserve set to R%, once remaining quota falls to R% Forager takes no new task and shows \"quota reserve reached\"; after the quota resets, work resumes.",
+     "**Unmeasurable budget means no work**\nWith an AI tool whose remaining quota cannot be read, or whose reading is missing or older than hive's quota guard accepts, Forager takes no task with it and says why.",
+     "**Expired login notifies**\nWhen the AI tool's or GitHub login expires during contribution, the tester receives a desktop notification saying which login and how to sign in again, and Forager shows \"login expired\" until it is fixed.",
+     "**Changes are shared with hive's tools**\nA hive joined or changed in Forager is shown by hive's command-line tool, and a change made with hive's command-line or terminal tool is shown in Forager; a change made in one while the other is open is not lost.",
+     "**Old, partial and newer hives handled**\nAgainst a test hive below Forager's minimum version, Forager refuses to work with it and says why; against a test hive lacking a feature Forager uses, Forager says what works differently and keeps working; when a newer Forager release exists, Forager says so.",
+     "**Linux install without a terminal**\nOn the reference Linux desktops, Project Bluefin among them, Forager installs from its supported Linux package without a terminal and passes the first-run criterion above.",
+     "**Permissions are listed with reasons**\nEvery permission Forager's package requests beyond the standard sandbox appears, with its reason, in the documentation and on a first-run screen, and no unlisted permission is requested.",
+     "**Claude Code works end to end**\nA tester signed in to Claude Code can complete a task for a hive through Forager.",
+     "**Keyboard-only and screen reader pass**\nEvery action described in this spec's requirements can be done with the keyboard alone, and the Orca screen reader announces every control and every state change correctly."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "The first release supports Linux only; macOS follows only once hivecommons has an Apple Developer ID; Windows is its own later spec.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on."
+    ],
+    "technical_approach": [
+     "**Background service and window, as in BOINC.** A per-user Forager service, started at login if the contributor chooses, owns policy (when to work, limits, pause) and supervises relays; the window is a separate client of it over an authenticated local channel. Both ship in one install, as one program with two modes.",
+     "**Reach hive through hivectl and hive's public API.** Drive hivectl for everything local (profiles, relays, their status and control) and call hive's public HTTP endpoints for discovery (a hub's hives, a hive's repositories and status) and for model and effort checks. Avoid importing hive's Go packages (not importable cleanly today, and an older copy would silently drop newer profile fields) and avoid reading or writing hive's files directly.",
+     "**Pause is a freeze with a hold limit; \"no new tasks\" is a drain.** Pause freezes the task in place and tells the hive it is paused; the hive keeps the task for up to its own maximum hold, which we propose defaults to 60 minutes and can be raised by an operator up to the existing 4-hour backstop. Forager hands the task back about 5 minutes before that limit, or before the ordinary 30-minute lease ends on a hive that cannot hold paused tasks.",
+     "**Subscription quota first.** Subscription tools use hive's existing quota guard with a contributor-set reserve; spending caps and local models come in a later spec of the epic.",
+     "**Version handling by capabilities.** Ask hivectl and each hive for their version and capabilities, refuse below a published minimum, and turn each feature on only when its capability is present, with a stated fallback.",
+     "**Toolkit: Tauri 2 (Rust), reusing quorum-companion's lessons.** Reuse its release pipeline and practices (it never reuses or deletes a release tag; show errors in the window and keep a bounded diagnostics log, since a packaged app has no terminal). Gate: if the Linux web view fails the Orca and keyboard-only pass, switch toolkit before building further.",
+     "**Flatpak feasibility first.** The plan's first spike proves a Flatpak can reach the host's container runtime, hivectl and credentials (by running host commands or through the container runtime's socket), names the permissions this takes, and settles Flathub versus a hivecommons-hosted Flatpak repository.",
+     "**Sign-in.** Forager's own GitHub browser sign-in goes through a hivecommons OAuth app and hands the result to hivectl to store where hive already keeps it.",
+     "**Testing in three layers.** Unit and interface tests with automated accessibility checks; end-to-end tests on every pull request running the real hivectl and relay against hive's fake hub with a scripted fake AI tool; a scheduled run against the oldest and newest supported real hive releases.",
+     "**Hive changes this depends on** (detail in the linked design document):\n  - hivectl relay start, stop, status and drain that work without a hive checkout, with versioned machine-readable output;\n  - machine-readable output from hivectl's commands that change things, relays included in its listings, and a version and capabilities command;\n  - a \"paused\" task state that keeps the lease up to a hive-set maximum hold, and an explicit message to hand a running task back;\n  - the relay reporting an expired login to the hive, and holding work by default when no quota reading is available;\n  - a profiles schema policy so an older hive tool never silently drops newer fields;\n  - a hivectl input for a GitHub sign-in made by Forager;\n  - AI tool sign-in from inside the contributor container with a browser link, if it cannot already do this;\n  - hive's fake hub and a fake AI tool published as a supported, versioned test fixture;\n  - a short description of each hive, and how much open work it has, in the hub's listing;\n  - hive recording which client a contributor registered through, so adoption can be measured.",
+     "**Known risks.** The Flatpak sandbox may need host access that Flathub refuses; the Linux web view's screen-reader support is unproven; the AI provider's connection may not survive a long freeze, so resume may need the agent to retry (untested)."
+    ],
+    "success_metrics": [
+     "In moderated tests with people who do not use a terminal day to day, at least 9 of 10 get from a fresh install to a running task with no terminal and no outside help, in a median of 15 minutes or less.",
+     "Zero tasks started while a contributor's limit was reached or could not be measured, across every release's end-to-end tests and every moderated user study.",
+     "Zero tasks left held on a hive past its hold limit or lease after a Forager pause or quit, as shown by hive's records of tasks released only by lease expiry.",
+     "Zero tokens or keys found in Forager's logs, diagnostics or screens by the automated credential scan run on every release.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue.",
+     "Within three months of the first Linux release, at least 25% of newly registered contributors on the hives that adopt it join through Forager."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-several-hives",
+   "scope": "Leave a hive, choose its repositories, and share work between several hives.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Lets a Forager contributor work for more than one hive: join several hives on a hub with one sign-in, choose which repositories of each hive they work on, give each hive a share of their work, and leave a hive cleanly.",
+    "requirements": [
+     "**One sign-in for a hub's hives**\nOne GitHub sign-in serves every hive on a hub (a directory of hives that share one sign-in).",
+     "**Consent for each new hive**\nWhen users join another hive, they must confirm the consent statement again before any task for that hive runs.",
+     "**Leave a hive**\nUsers can leave a hive; any task in progress for it is finished or handed back first, as they choose.",
+     "**Choose repositories**\nUsers can choose which of a hive's repositories they work on.",
+     "**Several hives**\nUsers can join several hives and give each a share number; each hive's portion of the tasks taken is its share divided by the total of all shares."
+    ],
+    "acceptance_criteria": [
+     "**Leave a hive**\nLeaving a hive with a task in progress asks whether to finish or hand back the task, does that, and then the hive no longer appears as joined and receives no further work from this machine.",
+     "**Repository choice is respected**\nAfter the tester limits a hive to chosen repositories, every task this machine takes for that hive is from one of them.",
+     "**Work is shared between hives**\nWith two hives joined, both with open work, and shares set, over 20 tasks each hive's portion of the tasks is within 10 percentage points of its share divided by the total of shares.",
+     "**One GitHub sign-in serves a hub's hives**\nAfter signing in once and joining a hive, joining a second hive on the same hub asks for no further GitHub sign-in.",
+     "**Joining another hive asks for consent again**\nAfter joining a second hive, no task for it is taken until the tester confirms the consent statement for it."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Reach hive through hivectl and hive's public API.** Drive hivectl for everything local (profiles, relays, their status and control) and call hive's public HTTP endpoints for discovery (a hub's hives, a hive's repositories and status) and for model and effort checks. Avoid importing hive's Go packages (not importable cleanly today, and an older copy would silently drop newer profile fields) and avoid reading or writing hive's files directly.",
+     "**Testing in three layers.** Unit and interface tests with automated accessibility checks; end-to-end tests on every pull request running the real hivectl and relay against hive's fake hub with a scripted fake AI tool; a scheduled run against the oldest and newest supported real hive releases."
+    ],
+    "success_metrics": [
+     "Zero tasks left held on a hive past its hold limit or lease after a Forager pause or quit, as shown by hive's records of tasks released only by lease expiry.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-working-hours-and-relay-limits",
+   "scope": "Working hours, idle and battery rules, several relays, and per-hive overrides of these preferences.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager",
+    "forager-several-hives"
+   ],
+   "body": {
+    "overview": "Gives Forager contributors BOINC-style control over when and how much Forager works: the days and hours it may work, only when the computer is idle, not on battery, how many relays run at once, and preferences set once for all hives with per-hive overrides.",
+    "requirements": [
+     "**Working hours**\nUsers can set the days and hours Forager may work; when working hours end, the current task finishes and no new task starts until they begin again.",
+     "**Idle and battery**\nUsers can choose to work only when the computer is idle (no keyboard or mouse input for a period they set, 3 minutes by default), and not while it runs on battery. When the user returns to the computer, the current task carries on and only new tasks wait; when the computer switches to battery, the current task finishes and no new task starts.",
+     "**Several relays**\nUsers can run more than one relay (a background worker that takes tasks from a hive) at once, each with its own model and effort (and AI tool, once more than one is available), up to a number they set.",
+     "**Global settings with per-hive overrides**\nUsers can set working hours, idle, battery and quota-reserve preferences once for all hives and override any of them for a single hive."
+    ],
+    "acceptance_criteria": [
+     "**Working hours are respected**\nOutside the days and hours set, no new task starts and Forager shows \"outside working hours\"; a task running when working hours end completes, and no further task starts.",
+     "**Idle and battery settings are respected**\nWith \"only when idle\" on and the idle period set to P minutes, no new task starts until there has been no keyboard or mouse input for P minutes, a running task continues when input resumes, and Forager shows \"waiting for the computer to be idle\". With \"not on battery\" on, no new task starts on battery power, a running task completes, and Forager shows \"on battery\".",
+     "**Several relays up to a limit**\nWith the relay limit set to N, the tester can run N relays at once, each with its own model and effort, and Forager will not start an (N+1)th.",
+     "**Per-hive override wins**\nFor each of working hours, idle, battery and quota reserve, a value overridden for one hive applies to that hive while every other hive follows the global setting."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Background service and window, as in BOINC.** A per-user Forager service, started at login if the contributor chooses, owns policy (when to work, limits, pause) and supervises relays; the window is a separate client of it over an authenticated local channel. Both ship in one install, as one program with two modes.",
+     "**Testing in three layers.** Unit and interface tests with automated accessibility checks; end-to-end tests on every pull request running the real hivectl and relay against hive's fake hub with a scripted fake AI tool; a scheduled run against the oldest and newest supported real hive releases."
+    ],
+    "success_metrics": [
+     "Zero tasks started while a contributor's limit was reached or could not be measured, across every release's end-to-end tests and every moderated user study.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-snooze-and-fine-grained-controls",
+   "scope": "Snooze for an hour, and pause, resume, snooze or stop taking work for one hive or one task.",
+   "depends_on": [
+    "forager-several-hives",
+    "forager-working-hours-and-relay-limits"
+   ],
+   "body": {
+    "overview": "Adds BOINC's finer controls to Forager: snooze everything for an hour, and apply pause, resume, snooze and \"no new tasks\" to a single hive or a single task while the rest keeps working.",
+    "requirements": [
+     "**Snooze**\nUsers can snooze for one hour: the current task is frozen as with pause and no new work is taken, and when the hour ends work resumes on its own and the same task continues.",
+     "**Per-hive and per-task controls**\nPause, resume, snooze and \"no new tasks\" can each be applied to a single hive or a single task as well as to everything."
+    ],
+    "acceptance_criteria": [
+     "**Snooze lasts one hour**\nAfter snoozing, no work happens for one hour and then work resumes without any action from the tester.",
+     "**Snooze keeps the same task**\nSnoozing during a task freezes it; when the hour ends the same task continues and completes, without being handed back.",
+     "**Controls per hive and per task**\nWith two hives joined, pausing, resuming, snoozing or choosing \"no new tasks\" for one hive changes only that hive while the other keeps working; doing the same for one task changes only that task while other relays keep working."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Pause is a freeze with a hold limit; \"no new tasks\" is a drain.** Pause freezes the task in place and tells the hive it is paused; the hive keeps the task for up to its own maximum hold, which we propose defaults to 60 minutes and can be raised by an operator up to the existing 4-hour backstop. Forager hands the task back about 5 minutes before that limit, or before the ordinary 30-minute lease ends on a hive that cannot hold paused tasks.",
+     "**Hive changes this depends on** (detail in the linked design document):\n  - a hive-set maximum hold for paused tasks of at least 65 minutes, since Forager hands a task back about 5 minutes before the limit and a one-hour snooze must not force a hand-back."
+    ],
+    "success_metrics": [
+     "Zero tasks left held on a hive past its hold limit or lease after a Forager pause or quit, as shown by hive's records of tasks released only by lease expiry.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-advanced-view-and-statistics",
+   "scope": "Advanced View with hives, tasks, relays, statistics and event log tabs.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Gives Forager contributors who want detail an Advanced View alongside the Simple View, with tabs for hives, tasks, relays, statistics and the event log, so they can see the history of what their relays did and their tasks, pull requests, trust tier (the level of trust a hive has given them) and standing.",
+    "requirements": [
+     "**Advanced View**\nUsers can switch to a view with separate tabs for hives, tasks, relays, statistics and the event log.",
+     "**Event log**\nUsers can read a history of what their relays did.",
+     "**Statistics**\nUsers can see their tasks completed, pull requests opened and merged, their trust tier (the level of trust a hive has given them, which sets what they may do) and what it takes to reach the next one, and their standing (their rank on the hive's leaderboard)."
+    ],
+    "acceptance_criteria": [
+     "**Advanced View tabs**\nThe Advanced View has tabs for hives (the joined hives and their state), tasks (current and recent tasks), relays (each relay's AI tool, model, effort and state), statistics and the event log.",
+     "**Event log shows relay history**\nAfter a task completes and another fails, the event log lists both with their hive, repository, outcome and time.",
+     "**Statistics match the hive**\nThe statistics shown for tasks completed, pull requests opened and merged, trust tier, the requirement for the next tier, and standing match what the hive reports for the same contributor."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Reach hive through hivectl and hive's public API.** Drive hivectl for everything local (profiles, relays, their status and control) and call hive's public HTTP endpoints for discovery (a hub's hives, a hive's repositories and status) and for model and effort checks. Avoid importing hive's Go packages (not importable cleanly today, and an older copy would silently drop newer profile fields) and avoid reading or writing hive's files directly.",
+     "**Hive changes this depends on** (detail in the linked design document):\n  - statistics readable with contributor credentials."
+    ],
+    "success_metrics": [
+     "Zero tokens or keys found in Forager's logs, diagnostics or screens by the automated credential scan run on every release.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-task-needs-you-notifications",
+   "scope": "Desktop notifications when a task is waiting on the contributor for a question or a review.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Tells Forager contributors when one of their tasks is waiting on them, for a question or a review, with what is needed and how to act on it, so a task never sits stuck because nobody noticed.",
+    "requirements": [
+     "**Task needs you notifications**\nUsers are notified when a task needs them for a question or a review, with what is needed and a way to open the question or review on GitHub; Forager shows the task as waiting on them until it is answered."
+    ],
+    "acceptance_criteria": [
+     "**Question or review notifies**\nWhen a task is waiting on the tester for a question or a review, the tester receives a desktop notification saying what is needed; acting on it opens the question or review on GitHub, and Forager shows the task as waiting on the tester until it is answered."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Reach hive through hivectl and hive's public API.** Drive hivectl for everything local (profiles, relays, their status and control) and call hive's public HTTP endpoints for discovery (a hub's hives, a hive's repositories and status) and for model and effort checks. Avoid importing hive's Go packages (not importable cleanly today, and an older copy would silently drop newer profile fields) and avoid reading or writing hive's files directly.",
+     "**Hive changes this depends on** (detail in the linked design document):\n  - hive telling a contributor which of their tasks are waiting on them, and for what.",
+     "**Testing in three layers.** Unit and interface tests with automated accessibility checks; end-to-end tests on every pull request running the real hivectl and relay against hive's fake hub with a scripted fake AI tool; a scheduled run against the oldest and newest supported real hive releases."
+    ],
+    "success_metrics": [
+     "At least 80% of tasks waiting on a Forager contributor get a response within 24 hours, measured from hive's records.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-spending-caps-and-local-models",
+   "scope": "Daily and monthly spending caps for pay-per-use AI tools, and contributing with local models where hives accept them.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Extends Forager's limits beyond subscription quota: contributors who pay per use can cap their spending per day and per month, and contributors with capable hardware can lend a local model to hives whose model rules accept it.",
+    "requirements": [
+     "**Spending cap**\nUsers of pay-per-use AI tools can set a spending cap per day and per month; Forager takes no new work once a cap is reached.",
+     "**Local models**\nUsers can contribute with a local model on their own hardware, offered only for hives whose model rules accept it; a local model uses no quota or money, so only working hours and idle rules limit it."
+    ],
+    "acceptance_criteria": [
+     "**Spending caps stop new work**\nWith a daily or monthly cap set for a pay-per-use tool, once spending reaches the cap no new task starts and Forager shows \"spending cap reached\"; when the cap resets, work resumes.",
+     "**Local models only where accepted**\nThe local-model option is offered for a hive whose model rules accept it and is not offered for a hive whose rules refuse it.",
+     "**Local model completes a task**\nA tester with a local model completes a task for a hive whose model rules accept it."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Spending caps between tasks.** Pay-per-use tools get daily and monthly spending caps, checked between tasks, using the per-task usage and cost hive already works out; local models come last.",
+     "**Hive changes this depends on** (detail in the linked design document):\n  - hive showing the contributor each task's cost."
+    ],
+    "success_metrics": [
+     "Zero tasks started while a contributor's limit was reached or could not be measured, across every release's end-to-end tests and every moderated user study.",
+     "Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-more-ai-tools",
+   "scope": "Contribute with Codex, Gemini, Kiro and agy, the other AI tools whose quota Forager can measure.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Lets Forager contributors lend AI tools other than Claude Code: Codex, Gemini, Kiro and agy, the tools whose remaining quota hive can read, each with the same sign-in, hive-rule checks and expired-login handling as Claude Code.",
+    "requirements": [
+     "**More AI tools**\nUsers can contribute with each other AI tool whose quota Forager can measure: Codex, Gemini, Kiro and agy.",
+     "**Sign-in for each tool**\nUsers can see whether each additional AI tool is signed in, and sign in to it, without a terminal.",
+     "**Hive rules for each tool**\nBefore a relay with an additional AI tool starts, users see the hive's accepted models and minimum effort and whether their choice meets them; a setup the hive would refuse cannot be started.",
+     "**Expired login for each tool**\nUsers are notified when an additional AI tool's login has expired and work has stopped because of it, with how to sign in again.",
+     "**Consent when changing AI tool**\nWhen users change a relay's AI tool, they must confirm the consent statement again before any task runs with it."
+    ],
+    "acceptance_criteria": [
+     "**Each additional AI tool works end to end**\nFor each of Codex, Gemini, Kiro and agy, a tester signed in to it can complete a task for a hive through Forager.",
+     "**Each tool's sign-in state is shown and fixable**\nFor each of Codex, Gemini, Kiro and agy, signed out, Forager shows it as signed out and lets the tester sign in without a terminal; afterwards it shows signed in.",
+     "**Each tool's hive rules are shown**\nFor each additional tool, choosing a model or effort the hive refuses shows why and leaves the start control unavailable.",
+     "**Each tool's expired login notifies**\nFor each additional tool, when its login expires during contribution the tester receives a desktop notification saying how to sign in again.",
+     "**Changing tool asks for consent again**\nAfter changing a relay's AI tool, no task is taken with it until the tester confirms the consent statement."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.",
+     "The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation."
+    ],
+    "technical_approach": [
+     "**Follow the Claude Code pattern.** Each tool gets the same sign-in without a terminal, hive rules shown before starting, and expired-login notice that the first spec gives Claude Code; these are the tools hive can read quota for.",
+     "**Budgets by how the tool is paid for.** Subscription tools use hive's existing quota guard with a contributor-set reserve; pay-per-use tools get a spending cap checked between tasks, with an optional hard stop; local models come last.",
+     "**Hive changes this depends on** (detail in the linked design document):\n  - AI tool sign-in from inside the contributor container with a browser link, for each tool that cannot already do this."
+    ],
+    "success_metrics": [
+     "Zero tasks started while a contributor's limit was reached or could not be measured, across every release's end-to-end tests and every moderated user study.",
+     "Zero tokens or keys found in Forager's logs, diagnostics or screens by the automated credential scan run on every release."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Other Linux packages, such as .rpm or .deb.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-macos",
+   "scope": "Forager on macOS, installed and opened without bypassing security warnings.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Brings Forager to macOS once hivecommons has an Apple Developer ID, so Mac users can install and open it without overriding a security warning and use everything the Linux release offers.",
+    "requirements": [
+     "**macOS**\nUsers of macOS can install and run Forager without bypassing the system's security warnings.",
+     "**Core behaviour on macOS**\nOn macOS, users can go through first run without a terminal, pause and resume a task, and quit with the choice to finish or hand back the current task, as on Linux."
+    ],
+    "acceptance_criteria": [
+     "**macOS without security bypass**\nOn a supported Mac, Forager installs and opens without the tester overriding a system security warning.",
+     "**Core behaviour on macOS**\nOn a supported Mac, a tester following only on-screen steps gets a task running without a terminal; pausing freezes it within 10 seconds and resuming continues it; quitting offers finish-or-hand-back and the hive holds no task for this contributor once Forager has stopped."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on.",
+     "macOS support follows only once hivecommons has an Apple Developer ID."
+    ],
+    "technical_approach": [
+     "**Notarized builds and the Homebrew cask.** Sign and notarize builds with the Apple Developer ID, and ship them through the hivecommons Homebrew tap, which already carries quorum-companion as a cask.",
+     "**Toolkit as on Linux, with its own gate.** Reuse the Tauri 2 program from the Linux release; if the macOS web view fails the VoiceOver and keyboard-only pass, fix or switch before release."
+    ],
+    "success_metrics": [
+     "In moderated tests on macOS with people who do not use a terminal day to day, at least 9 of 10 get from a fresh install to a running task with no terminal and no outside help, in a median of 15 minutes or less.",
+     "Every release passes a keyboard-only and VoiceOver screen-reader pass on macOS with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  },
+  {
+   "title": "forager-windows",
+   "scope": "Forager on Windows.",
+   "depends_on": [
+    "20261216171142-5c47cf1c-forager"
+   ],
+   "body": {
+    "overview": "Brings Forager to Windows, so Windows users can install it, run it and contribute with the same behaviour the Linux release offers.",
+    "requirements": [
+     "**Windows**\nUsers of Windows can install and run Forager.",
+     "**Core behaviour on Windows**\nOn Windows, users can go through first run without a terminal, pause and resume a task, and quit with the choice to finish or hand back the current task, as on Linux."
+    ],
+    "acceptance_criteria": [
+     "**Windows install**\nOn a supported Windows version, Forager installs, opens and completes a task.",
+     "**Core behaviour on Windows**\nOn a supported Windows version, a tester following only on-screen steps gets a task running without a terminal; pausing freezes it within 10 seconds and resuming continues it; quitting offers finish-or-hand-back and the hive holds no task for this contributor once Forager has stopped."
+    ],
+    "constraints": [
+     "Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.",
+     "Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.",
+     "Suspending or quitting must not lose work in progress or leave a task stuck on the hive.",
+     "Forager must use the same profiles and state as hive's command-line and terminal tools, and must never change shared profiles through an older hive tool than the one that last wrote them.",
+     "Forager must not fork the contributor relay (hive's program that takes and runs tasks) or copy its logic, or that of hivectl (hive's command-line tool); anything Forager needs that hive does not expose is delivered as a change to hive, listed under Technical Approach and in the linked design document.",
+     "Forager must not weaken the container isolation the contributor relay uses today: every task Forager starts must run inside a container, and Forager must offer no way to run a task unconfined on the host.",
+     "Forager must support keyboard-only use and screen readers from its first release.",
+     "Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.",
+     "Forager's build and tests run from a pinned container image, and releases are built only from that image.",
+     "Forager is built to the decisions recorded in the `design` design source at `forager/decisions-and-research.md`, which settles the BOINC mapping, the twelve product decisions and the list of hive changes Forager depends on."
+    ],
+    "technical_approach": [
+     "**Hive changes this depends on** (detail in the linked design document):\n  - hivectl on Windows (its file locking and signalling are Unix-only today).",
+     "**Toolkit as on Linux, with its own gate.** Reuse the Tauri 2 program from the Linux release; if the Windows web view fails the Narrator and keyboard-only pass, fix or switch before release.",
+     "**Packaging not decided yet.** How Windows builds are packaged and distributed, and how the container runtime and relay run there, are left to this spec's own discussion and plan."
+    ],
+    "success_metrics": [
+     "In moderated tests on Windows with people who do not use a terminal day to day, at least 9 of 10 get from a fresh install to a running task with no terminal and no outside help, in a median of 15 minutes or less.",
+     "Every release passes a keyboard-only and Narrator screen-reader pass on Windows with no blocking issue."
+    ],
+    "non_goals": [
+     "Running or administering a hive; that is the hive dashboard's job.",
+     "Replacing hivectl or the contributor relay.",
+     "Changing how a hive schedules or assigns work.",
+     "Running BOINC projects, or compatibility with BOINC's protocol; BOINC is the inspiration, not a dependency.",
+     "Managing Forager on another machine from this one's window; an open question for the epic.",
+     "Installing a container runtime or AI tool for the contributor; Forager detects what is missing and explains how to get it.",
+     "Forager updating itself; updates arrive through the channel it was installed from, and Forager only says when a newer release exists.",
+     "Sending usage telemetry from Forager; success is measured from tests, hive's own records and user studies."
+    ]
+   }
+  }
+ ]
+}
