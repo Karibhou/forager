@@ -1,0 +1,12 @@
+- Provider credentials stay on the contributor's machine; Forager must never send, display or log tokens or keys.
+- Forager must respect the limits the contributor sets, always; when it is unsure whether a limit has been reached, it must stop taking work.
+- Suspending or quitting must not lose work in progress or leave a task stuck on the hive.
+- Forager must work alongside hive's existing command-line and terminal tools, using the same profiles and state, and must never change shared profiles through an older hive tool than the one that last wrote them.
+- Forager must not fork the contributor relay or copy its logic, or hivectl's; anything Forager needs that hive does not expose is delivered as a change to hive, listed in this spec.
+- Forager must not weaken the container isolation the contributor relay uses today.
+- Forager must support keyboard-only use and screen readers from its first release.
+- Forager lives in its own repository (hivecommons/forager) and is tested, packaged and released separately from hive.
+- The first release supports Linux only; macOS follows only once hivecommons has an Apple Developer ID; Windows is its own later spec.
+- On Linux, Forager ships as a Flatpak, not an AppImage; Homebrew, from the hivecommons tap, is the fallback only if a Flatpak cannot be made to work.
+- The reference Linux desktops are Project Bluefin, the current Ubuntu LTS and the current Fedora Workstation.
+- Forager's build and tests run from a pinned container image, and releases are built only from that image.

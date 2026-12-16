@@ -1,0 +1,6 @@
+- In moderated tests with people who do not use a terminal day to day, at least 9 of 10 get from a fresh install to a running task with no terminal and no outside help, in a median of 15 minutes or less.
+- Zero tasks started while a contributor's limit was reached or could not be measured, across every release's end-to-end tests and the hive-side records of Forager contributors.
+- Zero tasks left held on a hive past its hold limit or lease after a Forager pause or quit, as shown by hive's records of tasks released only by lease expiry.
+- Zero tokens or keys found in Forager's logs, diagnostics or screens by the automated credential scan run on every release.
+- Every release passes the keyboard-only and Orca screen-reader pass with no blocking issue.
+- Within three months of the first Linux release, at least 25% of newly registered contributors on the hives that adopt it join through Forager.
