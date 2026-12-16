@@ -1,3 +1,16 @@
+---
+created_date: "2026-12-16"
+document_status: draft
+---
+
+# Context: 20261216171142-5c47cf1c-forager
+
+## Current State Analysis
+
+The forager repository holds only a README, a licence and the design document `docs/design/forager/decisions-and-research.md`; there is no code, build or test setup yet. Hive v6 offers everything Forager drives today except checkout-free relay control and the other changes listed in the design document: hivectl manages shared profiles under a lock (`hive:src/pkg/hivectl/profiles_lock.go`), the relay exposes status only through files and signals (`hive:src/pkg/hivectl/relay_status.go:17-92`, `relay_control.go:153-246`), and the public contributor API serves the hub listing, open work and the model check (`hive:src/pkg/hivectl/hub_discovery.go`, `relays.go:324-360`). quorum-companion (`quorum-companion:src-tauri/`, `ui/`, `.github/workflows/`) is the stack and release precedent.
+
+## Per-Task Technical Notes
+
 All paths are new files in the `forager` repository unless prefixed with another repository's name. Reference repositories (read-only): `hive` = hivecommons/hive branch v6, `quorum-companion` = hivecommons/quorum-companion.
 
 ### Task: Scaffold the workspace and build pipeline
@@ -90,6 +103,7 @@ All paths are new files in the `forager` repository unless prefixed with another
 ### Task: Run the relay within the quota reserve
 - `crates/forager-core/src/service/relay.rs` — start with reserve, poll or watch `hivectl relay status -o json`, map readiness and `idle_reason` (`hive:src/pkg/hivectl/relay_status.go:17-92`) to `Reason`.
 - `crates/forager-core/src/service/policy.rs` — unmeasured-quota rule (stricter than the relay's admit-with-warning, `hive:src/docs/contributor-relay.md:416-420`), version floor, isolation from the relay record (`hive:src/pkg/hivectl/relay_control.go:32-44`).
+- `crates/forager-core/src/service/update_check.rs` — compares the running version with the latest hivecommons/forager release (HTTPS, no redirects, no identifying data sent); shows a notice only, never updates itself (spec non-goal).
 - `crates/forager-core/tests/policy.rs`.
 - Complexity: High. Token estimate: ~55k. Agent strategy: parallel analysis, sequential integration.
 
@@ -126,3 +140,34 @@ All paths are new files in the `forager` repository unless prefixed with another
 ### Task: Publish the first release
 - Person submits the manifest to Flathub or sets up the hivecommons Flatpak repository the spike chose, adds the signing key as a repository secret, and pushes the first tag.
 - Checked by: installing from that source on Bluefin, Ubuntu LTS and Fedora Workstation without a terminal.
+
+## Testing Strategy
+
+- Core library tasks (state, protocol, hive client, policy, pause, quit, notify): Rust unit and integration tests in `crates/forager-core/tests/`, using the fake hive client and recorded hivectl and HTTP fixtures.
+- Window tasks (first run, sign-in, consent, choose hive, Simple View, quit dialog, prototype): interface tests in `tests/ui/` with an automated accessibility check per screen and keyboard-only traversal.
+- Service, relay, pause and quit tasks: end-to-end scenarios in `tests/e2e/` against hive's published fake hub and fake AI tool, run on every pull request; scheduled compatibility run in `.github/workflows/compat.yml`.
+- Credential scan (`scripts/credential-scan.sh`) over test logs, diagnostics and interface snapshots in CI and release.
+- Manual items (Orca and keyboard pass, wording review, permission review, user studies, post-release hive-records checks) go to the implementation test plan, as plan.md's Testing Approach lists.
+
+## Project References
+
+- Spec: `20261216171142-5c47cf1c-forager` (Forager core), first spec of epic `20261216171142-5c47cf1c-forager`.
+- Design: `forager/decisions-and-research.md` from the `design` design source (`docs/design/` in the forager repo).
+- Knowledge: none (the forager knowledge base is empty).
+- Repo roots: `forager` at the project root (only registered repo). Reference repositories read via shallow clones: hivecommons/hive branch v6, hivecommons/quorum-companion, hivecommons/homebrew-hive.
+
+## Token Management Strategy
+
+| Tier | Token Budget | Agent Strategy |
+|------|-------------|----------------|
+| Low | ~10k | Single agent, sequential |
+| Medium | ~25k | 2-3 parallel agents |
+| High | ~50k+ | Parallel analysis, sequential integration |
+
+## Migration Notes
+
+None: this is new code in an empty repository. Forager writes nothing into hive's files, so contributors' existing hivectl profiles are untouched.
+
+## Performance Considerations
+
+The service must stay light while idle: it watches relay status rather than polling hivectl tightly, and the window holds no work. Pause must take effect within 10 seconds.

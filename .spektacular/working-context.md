@@ -98,3 +98,5 @@ Running/administering a hive; replacing hivectl/relay; changing hive scheduling;
 - PLAN workflow started for core spec 20261216171142-5c47cf1c-forager (plan name same).
 - Plan: architecture drafted (1 binary 2 modes; service sole hive driver; hivectl also needs pause/resume/hand-back commands -> flag to user at walkthrough + update design doc row 1). 3 images stored (forager-components, pause-and-hand-back-flow, simple-view-mockup).
 - Plan tasks drafted: 19 tasks (3 human), 4 milestones; size check 2 estimate: plan embed ~9.2 KB + body ~19 KB = ~28 KB.
+- Plan verification: added update-available notice to task "Run the relay within the quota reserve" (spec Hive version differences). Flag at walkthrough: hivectl relay pause/resume/hand-back added to hive-change row 1 (design doc update in task "Write the hive change proposals").
+- Plan documents written to store (plan, context, research); work dir removed; at walkthrough step awaiting user sign-off.

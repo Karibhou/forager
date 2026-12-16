@@ -2,11 +2,11 @@
   "kind": "plan",
   "run_id": "47e089bf82839639dc994eaf04e60cf4",
   "step_span": {
-    "id": "9f5191bf8b1a9066",
-    "name": "tasks",
-    "start": "2026-12-16T18:02:23.239064253Z"
+    "id": "6c7553b9eca8e321",
+    "name": "walkthrough",
+    "start": "2026-12-16T18:05:51.897403633Z"
   },
-  "current_step": "tasks",
+  "current_step": "walkthrough",
   "completed_steps": [
     "new",
     "overview",
@@ -17,10 +17,18 @@
     "implementation_detail",
     "dependencies",
     "testing_approach",
-    "milestones"
+    "milestones",
+    "tasks",
+    "open_questions",
+    "out_of_scope",
+    "assemble",
+    "verification",
+    "write_plan",
+    "write_context",
+    "write_research"
   ],
   "created_at": "2026-12-16T17:58:58.827639495Z",
-  "updated_at": "2026-12-16T18:02:23.245012426Z",
+  "updated_at": "2026-12-16T18:05:51.90475254Z",
   "data": {
     "name": "20261216171142-5c47cf1c-forager"
   }

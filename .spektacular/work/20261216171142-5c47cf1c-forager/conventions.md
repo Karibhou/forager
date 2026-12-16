@@ -1,1 +1,0 @@
-No project conventions apply to this feature: the forager knowledge base holds no entries yet. The binding rules come instead from the spec's constraints and the referenced design document `design:forager/decisions-and-research.md`.
