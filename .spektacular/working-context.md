@@ -1,0 +1,78 @@
+# Working context: forager spec (20261216171142-5c47cf1c-forager)
+
+Source: the user's pasted brief in the session (no stable link). Session is a hive Inception session; output is an RFC.
+
+## Problem / motivation
+- "Forager is BOINC for Hive." Install, pick hives, set limits, and it lends your AI coding tool to projects that need help. BOINC is the model for both feel and functionality.
+- Today contributing needs a terminal: hive checkout, just recipes, env files, tmux, container runtime. Shuts out people who "would happily donate AI time but don't live in a terminal."
+- Standalone desktop app, client to hive (hivecommons/hive), own repo hivecommons/forager, tested/packaged/released separately. Delivery "probably Homebrew".
+
+## BOINC -> hive mapping (user's)
+Project->hive; Add-project wizard->browse hub's hives & join; account manager->hub (one sign-in, many hives); task->issue/PR the hive assigns; BOINC client->contributor relay; Manager->Forager window; resource share->work split between hives; computing prefs->when to work, #relays, quota spend; suspend/resume/snooze per task/hive/all; "No new tasks"; credit/stats/teams->PRs merged, trust tier, leaderboard; Simple/Advanced view; event log->relay log + audit history.
+
+## Where BOINC doesn't fit (spec must handle)
+- AI quota / money is not free: spending limits matter more than CPU limits.
+- Hive task runs an AI agent that executes commands and opens public PRs under contributor identity: isolation and consent must be clear.
+- Hive tasks sometimes need the human (question, review, expired login).
+- Needs a supported AI tool, a login, a model the hive accepts.
+
+## Existing things to reuse, not reinvent
+hive v6: src/docs/contributor-relay.md, src/docs/hivectl.md, src/docs/api-reference/contribute.md, src/docs/contributor-trust-and-roles.md, src/pkg/tui, src/pkg/hivectl, bin/contributor-relay.js. Also hivecommons/homebrew-hive (hive-contribute), hivecommons/quorum-companion (desktop app: stack/packaging lessons), BOINC.
+
+## Starting scope (draft, to challenge)
+1 first run no terminal; 2 projects browse/join/leave/choose repos; 3 Simple View + big pause; 4 Advanced View tabs (hives, tasks, relays, stats, event log); 5 preferences (days/hours, idle only, not on battery, #relays, spend/quota cap, share between hives; global + per-hive overrides); 6 controls suspend/resume/snooze 1h/no new tasks per task/hive/all; 7 background running, login start, tray icon state; 8 plain-language status incl. accepted models/min effort shown before starting; 9 statistics; 10 notifications when task needs me.
+
+## Constraints (user's)
+- Provider credentials stay on machine. Never send, display or log tokens or keys.
+- "Respect the limits I set, always. When unsure whether a limit is reached, stop taking work."
+- Suspending or quitting must not lose work in progress or leave a task stuck on the hive.
+- Work alongside existing CLI and TUI, same profiles and state.
+- Don't fork the relay or copy its logic; missing hive capability -> listed as a change to hive.
+- Don't weaken container isolation.
+- Accessible: keyboard + screen reader from the start.
+
+## Non-goals
+Running/administering a hive; replacing hivectl/relay; changing hive scheduling; running BOINC projects / BOINC protocol compat.
+
+## Decisions to settle (options, trade-offs, recommendation each)
+1 client/manager split & what the background part is; 2 how Forager talks to hive & stable interface; 3 suspend semantics & hold time; 4 meaning of spare capacity; 5 platforms & order; 6 language/GUI toolkit; 7 packaging (brew formula/cask, Flatpak; sandbox vs podman/docker); 8 meaning of "separately containerized"; 9 version compatibility; 10 testing without a live hive (fake hive server in CI).
+
+## How to run
+- One question at a time; user makes product calls.
+- Verify claims against hive code/docs and BOINC docs; flag guesses.
+- After agreement, propose an epic split; first spec = smallest useful version: join one hive, run one relay in background, see what it is doing, pause it.
+- Requirements about what users can do; implementation detail to the plan.
+- No app code; don't publish issues until user says so.
+
+## Answers / decisions so far
+(none yet)
+
+## Publishing size budget (user, binding; a past spec failed on this)
+- Hive refuses publish if rfc.body + embedded plan > 60 KiB (61,440 B). Other limits: 48 KiB per body, 20 tasks/plan, 200 chars/title, 1 MiB file.
+- Budget 45 KiB for body+plan. Over 50,000 by the jq estimate counts as too big.
+- Don't write one giant spec: once scope agreed, split Forager into an epic of smaller specs, each its own plan and own RFC within budget.
+- First spec = smallest useful version: join one hive, run one relay in background, see what it is doing, pause it.
+- RFC body = problem, requirements, constraints, acceptance criteria, decisions. Long material (BOINC comparison, research, alternatives, mockups, API detail) -> design docs in repo, linked.
+- Tasks: don't repeat spec text; each stands alone (what, acceptance, link for detail).
+- Check size after spec drafted, after plan, before handover. Command:
+  f=.hive/outbound/publish-<name>.json; echo "body: $(jq -j '.rfc.body' "$f" | wc -c)  plan: $(jq -c '.plan' "$f" | wc -c)"  -> report the sum to user.
+- If too big: split or move detail to linked doc. Never cut requirements/acceptance criteria or drop anything without asking.
+
+## Decisions (user)
+- D1 client/manager split: option B accepted. Per-user Forager background service (starts at login) owns policy (schedule, idle, battery, caps, pause); supervises relays only via hive's interfaces. Window = separate client over authenticated local channel. Hive owns how a relay runs (launch/stop/drain/status) via new stable hivectl commands that work without a checkout -> hive change list. First spec: service + window ship as one install/executable in two modes. Remote/headless manager = later spec (not first).
+- D2 hive interface: option A accepted. Drive hivectl for everything local + hive HTTP for discovery/model checks. Go import rejected (module path no /v6, crux placeholder, unix-only, silent field drop). HTTP-only + own profiles.yml writes rejected (copies logic). Forager needs a compatible hivectl (bundled vs dependency: settle in packaging). Hive change list: JSON on mutating cmds + relays in list JSON, versioned output contract, version/capabilities cmd, relay start/stop/status/drain w/o checkout. Forager never reads hive files directly.
+- Delivery: user says "eventually we would provide this app via brew" (hivecommons/homebrew-hive tap presumably). Feeds D7 packaging; brew is the target channel, not necessarily first-release channel ("eventually").
+- D3 suspend: user agreed. Two verbs: "No new tasks" = finish current then take nothing; Suspend/Snooze/big Pause = freeze in place + tell hive "paused", hive keeps lease up to max hold; on hold expiry or quit-with-frozen-task, hand back cleanly + tell user. Closing window never stops work. Quitting Forager asks: finish current task first, or hand back now. Hive changes: "paused" progress state extending lease up to a max; explicit release/hand-back frame.
+- D3 hold time (user asked for my rec; I recommended, pending implicit acceptance): hive-set max hold, default 60 min (covers 1h snooze), operator-configurable up to the 4h backstop. Forager hands back with ~5 min margin before the hive's limit. Against a hive without "paused" support: hand back before the ordinary 30-min lease runs out (~25 min). Snooze longer than the hold -> task handed back at hold end, snooze itself continues (no new work).
+- D3 hold numbers presented as recorded (60 min hive default, ≤4h, 5-min margin, ~25 min fallback); user did not object (said "yes, agree" to D4 right after).
+- D4 spare capacity: user agreed D across epic, only A in first spec. First spec: subscription-window reserve via existing quota guard. Forager never uses a tool whose budget it can't measure (does NOT inherit relay's "unprovisioned admits with warning") -> hive change: make that default hold / configurable. Later specs: $ cap per day/month for pay-per-use (stop between tasks, optional hard stop); then local models (C), offered only where hive model rules accept them.
+- D5 platforms: user: "Ideally I want to support all platforms, but ... Linux first, then macOS after getting a Developer ID, and then a separate spek for Windows." => First spec = Linux only. macOS = later spec gated on Apple Developer ID + notarization. Windows = separate spec (needs hive Windows support for hivectl: hive change). Long-term goal: all platforms.
+- D6 toolkit: A accepted "with your caveats": Tauri 2 (Rust), service in same binary, reuse quorum-companion pipeline/lessons. Gate: first spec acceptance includes real Orca screen-reader pass + keyboard-only pass on target Linux desktops; if WebKitGTK fails, switch before building further. Must show state without a tray (stock GNOME/Fedora has no tray without AppIndicator ext).
+- D7 packaging: user: "I don't think bluefin (projectbluefin) supports appimage. I like the flatpak idea if we can make it work. Let's target flatpak first, then brew if we can't do it." => First spec: Flatpak is the Linux package. Fallback: Homebrew (homebrew-hive tap) if Flatpak can't be made to work. No AppImage. Project Bluefin (immutable Fedora atomic, GNOME, Flatpak + brew are its app channels) is a named reference distro. Flatpak must reach host container runtime (podman) and host hivectl/creds: needs host access (flatpak-spawn --host or podman socket) — feasibility is an early plan spike; must document what permission it takes and why; Flathub may refuse host-command permission -> my default: aim Flathub, fallback hivecommons-hosted Flatpak repo (stated to user as default). Homebrew 6.0 supports AppImage in Linux casks (verified via brew.sh) — moot now.
+- D8 "separately containerized": D accepted. Rules: (1) relays only ever started in hive's container isolation, never hive's unconfined local mode; show isolation per relay (isolation_class). (2) app runs in Flatpak sandbox, lists every non-default permission with reason in docs + first run. (3) build + tests from pinned container image; releases built only from it. Flathub target with hivecommons-hosted repo fallback: stated as default, user did not object.
+- D9 version compat: B accepted. Capability negotiation + minimum floor for both hivectl and each hive server; below floor refuse with plain-language reason; above floor each feature gated on capability with stated degradation (e.g., no "paused" -> hand back ~25 min). Rules: never modify shared profiles via a hivectl older than the last writer (hive change: schema bump policy / refuse unknown fields); newer hive works on known capabilities + "update available". Flatpak likely bundles hivectl, so hive servers are the drift.
+- D10 testing: C accepted. Hive publishes its fake hub (exists in-process in bin/test_backend_smoke.sh, keyless subset already merge-gating in hive) + a fake AI tool as a supported, versioned test fixture (hive change). Layers: (1) unit/UI tests + automated a11y checks; (2) every-PR e2e: real hivectl + relay in containers vs fake hub with scripted fake AI tool: join, run, pause/freeze/hold, hand-back, no new tasks, quota hold, version/capability downgrade; (3) scheduled run vs oldest + newest supported real hive releases with fake tool (no AI quota). Manual Orca + keyboard pass = release gate.
+- Q11 sign-in: C accepted + consent step. Reuse existing gh sign-in if found, else Forager runs GitHub browser/device sign-in itself (hivecommons OAuth app) and hands token to hivectl via a new hivectl input (hive change) so it's stored where hive expects. One sign-in covers all hives on a hub. Consent step before first task (explicit action): agent runs commands in a container on your machine; opens PUBLIC PRs/comments under your GitHub name; which creds stay local; how to stop. Re-shown when joining another hive or changing AI tool. GitHub token never shown/logged/sent except to GitHub and hive's existing sign-in exchange.
+- Q12 AI tools: A accepted. First spec = Claude Code only (detect signed in, sign in without terminal, show hive accepted models + min effort before start, plain-language "login expired" status + notification). Later spec: other measurable tools (Codex, Gemini, Kiro, agy). Unverified: whether contributor image can run Claude/Codex login giving a browser link -> hive change if not. Hive change: report login hold to the hive.
+- Interview considered complete after Q12. Plan: draft full Forager spec (whole starting scope), then at split step propose epic with MVP first. Design source: none declared yet -> ask at technical-approach step (long material goes to linked design docs per size budget).
+- Overview: user asked to say "inspired by BOINC" (not "the way BOINC lets ..."). Saved.
