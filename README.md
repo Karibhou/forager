@@ -1,2 +1,5 @@
 # forager
-Forager
+
+GUI application for Contributors.
+
+More details forthcoming.
