@@ -5,6 +5,15 @@ closed_date: "2026-12-16"
 spec: 20261216171142-5c47cf1c-forager
 specs:
     - 20261216171142-5c47cf1c-forager
+    - 20261216175747-d26dc98f-forager-several-hives
+    - 20261216175747-75bced83-forager-working-hours-and-relay-limits
+    - 20261216175747-27f203a2-forager-snooze-and-fine-grained-controls
+    - 20261216175747-e4fb451b-forager-advanced-view-and-statistics
+    - 20261216175747-fa85783f-forager-task-needs-you-notifications
+    - 20261216175747-9f4a5ebb-forager-spending-caps-and-local-models
+    - 20261216175747-d6fbd0fa-forager-more-ai-tools
+    - 20261216175747-3d7e6f47-forager-macos
+    - 20261216175747-b3f6c72e-forager-windows
 ---
 
 # Forager: decisions and research
@@ -69,7 +78,7 @@ Options: freeze in place; finish the current task; hand the task back at once.
 
 Chosen: two verbs, as in BOINC. "No new tasks" lets the current task finish and takes nothing new. Pause (and later Snooze) freezes the task and tells the hive it is paused; the hive keeps it for up to its own maximum hold, proposed at 60 minutes by default and raisable by an operator up to the 4-hour backstop. Forager hands the task back about 5 minutes before that limit; against a hive without the paused state, before the 30-minute lease ends (about 25 minutes). A snooze longer than the hold hands the task back and the snooze continues. Closing the window never stops work; quitting asks whether to finish the current task first or hand it back now.
 
-Why: freezing loses no work, a hold limit keeps an issue from being blocked for everyone else, and the hand-back keeps tasks from getting stuck. Snooze waits for a later spec because it is only safe once hive can hold a paused task for an hour.
+Why: freezing loses no work, a hold limit keeps an issue from being blocked for everyone else, and the hand-back keeps tasks from getting stuck. Snooze waits for a later spec because it is only safe once hive can hold a paused task for at least 65 minutes (an hour plus the hand-back margin); snooze freezes the task like pause, and the same task continues when the hour ends.
 
 Open: whether the AI provider's connection survives a long freeze, so the agent may need to retry on resume; untested.
 
@@ -139,22 +148,27 @@ Chosen: Claude Code only in the first spec; Codex, Gemini, Kiro and agy later, b
 
 ## Hive changes Forager depends on
 
+"Needed by" names the spec in the Forager epic that first needs the change.
+
 | Change | Why Forager needs it | Needed by |
 | --- | --- | --- |
-| hivectl relay start, stop, status and drain without a hive checkout, with versioned machine-readable output | Forager drives relays only through hivectl | First spec |
-| Machine-readable output from hivectl commands that change things; relays in its listings; a version and capabilities command | Reliable control and version checks | First spec |
-| A "paused" task state that keeps the lease up to a hive-set maximum hold | Pause without losing or stranding work | First spec (fallback: hand back by about 25 minutes) |
-| An explicit message to hand a running task back | Quit and long pauses release work at once | First spec |
-| The relay telling the hive about an expired login | The hive stops counting on a stalled contributor | First spec |
-| Holding work by default when no quota reading is available | "When unsure, stop" | First spec |
-| A hivectl input for a GitHub sign-in made by Forager | Sign-in without the GitHub CLI | First spec |
-| A profiles schema policy so older tools never drop newer fields | Safe sharing with the CLI and terminal UI | First spec |
-| Hive's fake hub and a fake AI tool as a supported, versioned test fixture | End-to-end tests without a live hive or AI quota | First spec |
-| AI tool sign-in from inside the contributor container with a browser link, if not already possible | Terminal-free AI tool sign-in | First spec (to verify) |
-| A short description of each hive, and its model rules, in the hub's listing | Browsing hives | Hives spec |
-| Statistics readable with contributor credentials | The statistics view | Statistics spec |
-| Hive recording which client a contributor registered through | Measuring how many contributors join through Forager | First spec |
-| hivectl on Windows | Windows support | Windows spec |
+| hivectl relay start, stop, status and drain without a hive checkout, with versioned machine-readable output | Forager drives relays only through hivectl | Forager core |
+| Machine-readable output from hivectl commands that change things; relays in its listings; a version and capabilities command | Reliable control and version checks | Forager core |
+| A "paused" task state that keeps the lease up to a hive-set maximum hold | Pause without losing or stranding work | Forager core (fallback: hand back by about 25 minutes) |
+| An explicit message to hand a running task back | Quit and long pauses release work at once | Forager core |
+| The relay telling the hive about an expired login | The hive stops counting on a stalled contributor | Forager core |
+| Holding work by default when no quota reading is available | "When unsure, stop" | Forager core |
+| A hivectl input for a GitHub sign-in made by Forager | Sign-in without the GitHub CLI | Forager core |
+| A profiles schema policy so older tools never drop newer fields | Safe sharing with the CLI and terminal UI | Forager core |
+| Hive's fake hub and a fake AI tool as a supported, versioned test fixture | End-to-end tests without a live hive or AI quota | Forager core |
+| AI tool sign-in from inside the contributor container with a browser link, if not already possible | Terminal-free AI tool sign-in | Forager core (Claude Code); more AI tools (the others) |
+| A short description of each hive, and how much open work it has, in the hub's listing | Choosing a hive to join | Forager core |
+| Hive recording which client a contributor registered through | Measuring how many contributors join through Forager | Forager core |
+| A maximum hold for paused tasks of at least 65 minutes | A one-hour snooze must not force a hand-back, since Forager hands back about 5 minutes early | Snooze and fine-grained controls |
+| Statistics readable with contributor credentials | The statistics view | Advanced View and statistics |
+| Hive telling a contributor which of their tasks are waiting on them, and for what | Task-needs-you notifications | Task-needs-you notifications |
+| Hive showing the contributor each task's cost | Spending caps | Spending caps and local models |
+| hivectl on Windows (its file locking and signalling are Unix-only today) | Windows support | Windows |
 
 ## Open questions
 

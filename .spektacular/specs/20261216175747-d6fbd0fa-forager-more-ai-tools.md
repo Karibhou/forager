@@ -2,6 +2,9 @@
 created_date: "2026-12-16"
 document_status: final
 closed_date: "2026-12-16"
+designs:
+    - source: design
+      path: forager/decisions-and-research.md
 epic: 20261216171142-5c47cf1c-forager
 ---
 
