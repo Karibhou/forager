@@ -1,0 +1,14 @@
+{
+  "name": "forager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "tsc && cp ui/index.html ui/styles.css dist/",
+    "test": "cd ui && node --test"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

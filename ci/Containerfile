@@ -1,0 +1,21 @@
+FROM docker.io/library/node:24.16.0-bookworm@sha256:40ad9f3064e67d6860b4bc3fe1880b2953934fd6320ada990e45fe0efa6badd7 AS node
+FROM docker.io/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+
+# Snapshot the OS packages as well as pinning the two toolchain images.
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && printf '%s\n' \
+        'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20261215T000000Z/ bookworm main' \
+        'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261215T000000Z/ bookworm-security main' \
+        > /etc/apt/sources.list \
+    && rm -f /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        flatpak-builder \
+        libayatana-appindicator3-dev \
+        librsvg2-dev \
+        libwebkit2gtk-4.1-dev \
+        pkg-config \
+    && rm -rf /var/lib/apt/lists/*

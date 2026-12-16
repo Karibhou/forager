@@ -1,0 +1,10 @@
+:root {
+  color-scheme: light dark;
+  font: 1rem / 1.5 system-ui, sans-serif;
+}
+
+main {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding: 2rem 1rem;
+}
