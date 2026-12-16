@@ -1,12 +1,7 @@
 {
   "kind": "plan",
   "run_id": "47e089bf82839639dc994eaf04e60cf4",
-  "step_span": {
-    "id": "6c7553b9eca8e321",
-    "name": "walkthrough",
-    "start": "2026-12-16T18:05:51.897403633Z"
-  },
-  "current_step": "walkthrough",
+  "current_step": "finished",
   "completed_steps": [
     "new",
     "overview",
@@ -25,10 +20,12 @@
     "verification",
     "write_plan",
     "write_context",
-    "write_research"
+    "write_research",
+    "walkthrough",
+    "finished"
   ],
   "created_at": "2026-12-16T17:58:58.827639495Z",
-  "updated_at": "2026-12-16T18:05:51.90475254Z",
+  "updated_at": "2026-12-16T18:07:41.469091933Z",
   "data": {
     "name": "20261216171142-5c47cf1c-forager"
   }

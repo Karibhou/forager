@@ -1,6 +1,7 @@
 ---
 created_date: "2026-12-16"
-document_status: draft
+document_status: final
+closed_date: "2026-12-16"
 ---
 
 # Plan: 20261216171142-5c47cf1c-forager

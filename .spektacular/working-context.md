@@ -100,3 +100,4 @@ Running/administering a hive; replacing hivectl/relay; changing hive scheduling;
 - Plan tasks drafted: 19 tasks (3 human), 4 milestones; size check 2 estimate: plan embed ~9.2 KB + body ~19 KB = ~28 KB.
 - Plan verification: added update-available notice to task "Run the relay within the quota reserve" (spec Hive version differences). Flag at walkthrough: hivectl relay pause/resume/hand-back added to hive-change row 1 (design doc update in task "Write the hive change proposals").
 - Plan documents written to store (plan, context, research); work dir removed; at walkthrough step awaiting user sign-off.
+- HANDOFF: plan approved+final. Handover file .hive/outbound/publish-20261216171142-5c47cf1c-forager.json (kind rfc, 19 tasks t1-t19, no labels: publish.github.labels not configured). Size: body 20618 + plan 16285 = 36903 B. Knowledge gotcha written: repo/forager gotchas/epic-and-first-spec-share-a-name.md. User to use hive "Publish spec…" action.
