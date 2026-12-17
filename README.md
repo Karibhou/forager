@@ -45,6 +45,27 @@ unavailable. After a browser sign-in, hivectl keeps the GitHub token in
 `~/.config/hive/gh/hosts.yml`; Forager only checks that the file exists, so the
 sign-in still counts after a restart. [GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
 
+## When Forager refuses to start work
+
+Forager starts the relay with your quota reserve and holds new tasks once
+the quota left reaches it, resuming after the reset. It refuses to start, or
+stops, a relay when:
+
+- the hive reports no version, or one below the minimum Forager supports;
+- the relay does not run its tasks in a Podman, Docker or krun container;
+- the quota cannot be read, or the relay cannot be held at the reserve.
+
+The window shows the reason in each case.
+
+Until [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535)
+lands, hivectl has no `relay start`, `pause`, `resume` or `drain` verbs, and
+`relay status` reports no quota. Forager codes against
+[the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
+fails safe: with today's hivectl, Start stops with "This hivectl cannot start
+or control relays yet", and once the verbs exist it will stop with "Cannot
+measure quota; not starting work" until the relay's status reports the quota.
+No one should expect tasks to run through Forager before both land.
+
 ## More documentation
 
 - [Permissions](docs/permissions.md): what Forager requests beyond the

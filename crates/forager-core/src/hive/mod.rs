@@ -77,6 +77,34 @@ pub struct RelayStatus {
     pub current_task: Option<RelayTask>,
     pub isolation: Option<String>,
     pub version: Option<String>,
+    /// The relay's quota reading, when it reports one.
+    #[serde(default)]
+    pub quota: Option<RelayQuota>,
+}
+
+/// The quota reading a relay reports in its status.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct RelayQuota {
+    /// Where the reading comes from: `automatic`, `file`, or `unprovisioned`
+    /// when the relay has no route to a reading at all.
+    #[serde(default)]
+    pub source: String,
+    /// The reading's own state when it is not usable, such as `unknown` or
+    /// `stale`.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// Quota left in the tightest window, in percent.
+    #[serde(default)]
+    pub left_percent: Option<u8>,
+    /// The reserve the relay holds back, in percent.
+    #[serde(default)]
+    pub reserve_percent: Option<u8>,
+    /// Seconds until the window that is below the reserve resets.
+    #[serde(default)]
+    pub reset_seconds: Option<u64>,
+    /// The AI tool the reading is for.
+    #[serde(default)]
+    pub tool: Option<String>,
 }
 
 /// Current task in relay status.
@@ -85,15 +113,6 @@ pub struct RelayTask {
     pub repository: String,
     pub issue_or_pr: String,
     pub started_at: String,
-}
-
-/// Result of a hivectl command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HivectlResult<T> {
-    pub success: bool,
-    pub data: Option<T>,
-    pub error: Option<String>,
-    pub version: Option<String>,
 }
 
 /// Capabilities of hivectl and the hive.
@@ -138,26 +157,31 @@ pub trait Hive: Send + Sync {
     /// change made with hivectl shows here.
     fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError>;
 
+    /// The version a joined hive reports, or `None` when it reports none.
+    fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError>;
+
     /// Start a relay for a profile with quota reserve.
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;
 
-    /// Get relay status.
-    fn relay_status(&self) -> Result<RelayStatus, HiveError>;
+    /// Get the status of the relay saved as `name` (the profile it runs
+    /// for, or a named relay).
+    fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;
 
-    /// Pause the relay.
-    fn relay_pause(&self) -> Result<(), HiveError>;
+    /// Pause the relay saved as `name`.
+    fn relay_pause(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Resume the relay.
-    fn relay_resume(&self) -> Result<(), HiveError>;
+    /// Resume the relay saved as `name`.
+    fn relay_resume(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Drain the relay (finish current task, take no new work).
-    fn relay_drain(&self) -> Result<(), HiveError>;
+    /// Drain the relay saved as `name` (finish current task, take no new
+    /// work).
+    fn relay_drain(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Hand back the current task immediately.
-    fn relay_hand_back(&self) -> Result<(), HiveError>;
+    /// Hand back the current task immediately on the relay saved as `name`.
+    fn relay_hand_back(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Stop the relay.
-    fn relay_stop(&self) -> Result<(), HiveError>;
+    /// Stop the relay saved as `name`.
+    fn relay_stop(&self, name: &str) -> Result<(), HiveError>;
 
     /// Provide GitHub sign-in token via stdin.
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError>;
