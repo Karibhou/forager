@@ -1,6 +1,9 @@
 //! Unix socket communication with token authentication.
 
-use crate::core::protocol::{AuthToken, Command, CommandExt, Event, EventExt, PROTOCOL_VERSION};
+use crate::core::protocol::{
+    AuthToken, Command, CommandExt, Event, EventExt, PROTOCOL_VERSION, version_mismatch_event,
+    versions_compatible,
+};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::fs;
@@ -188,11 +191,8 @@ fn take_lock(path: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
-/// Serve one client connection: check its hello and answer it with the
-/// current state, then pass on every client's commands to the service and the
-/// service's events to this client. A command's events, ending with the state
-/// after it, come back through the same stream as other clients' changes, so
-/// every client sees all changes in the order they were made.
+/// Authenticate a client, send its terminal replies directly and stream
+/// state changes independently of those replies.
 pub async fn handle_client(
     stream: UnixStream,
     auth_token: AuthToken,
@@ -223,15 +223,8 @@ pub async fn handle_client(
         }
     };
 
-    if version != PROTOCOL_VERSION {
-        send(
-            &mut wr,
-            &error_event(
-                "version_mismatch",
-                &format!("Protocol version mismatch: expected {}, got {}", PROTOCOL_VERSION, version),
-            ),
-        )
-        .await?;
+    if !versions_compatible(version, PROTOCOL_VERSION) {
+        send(&mut wr, &version_mismatch_event(version)).await?;
         return Ok(());
     }
 
@@ -240,9 +233,8 @@ pub async fn handle_client(
         return Ok(());
     }
 
-    // Subscribe before reading the state, so no change between the two is lost.
-    let mut events = service.subscribe();
-    send(&mut wr, &Event::State(service.current_state().await)).await?;
+    let (state, mut events) = service.observe().await;
+    send(&mut wr, &Event::Reply(state)).await?;
 
     loop {
         tokio::select! {
@@ -250,24 +242,23 @@ pub async fn handle_client(
                 let Some(line) = read? else {
                     break;
                 };
-                match Command::from_line(&line) {
+                let reply = match Command::from_line(&line) {
                     Ok(Command::Hello { .. }) => {
-                        send(&mut wr, &Event::State(service.current_state().await)).await?;
+                        error_event("unexpected_hello", "The connection is already authenticated")
                     }
-                    Ok(cmd) => {
-                        service.handle(cmd.into()).await;
-                    }
-                    Err(e) => {
-                        send(&mut wr, &error_event("parse_error", &format!("Failed to parse command: {}", e))).await?;
-                    }
-                }
+                    Ok(cmd) => service.handle(cmd.into()).await,
+                    Err(e) => error_event("parse_error", &format!("Failed to parse command: {e}")),
+                };
+                send(&mut wr, &reply).await?;
             }
             received = events.recv() => {
                 match received {
                     Ok(event) => send(&mut wr, &event).await?,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         // Missed some changes: the current state covers them.
-                        send(&mut wr, &Event::State(service.current_state().await)).await?;
+                        let (state, receiver) = service.observe().await;
+                        events = receiver;
+                        send(&mut wr, &Event::State(state)).await?;
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
