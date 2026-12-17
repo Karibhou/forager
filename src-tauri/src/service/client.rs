@@ -10,6 +10,9 @@ use std::path::Path;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::time::{Duration, timeout};
+
+const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A connection to the running service.
 pub struct ServiceClient {
@@ -34,13 +37,12 @@ impl ServiceClient {
             state: crate::service::state_machine::ServiceStateMachine::initial_state(),
         };
 
-        client
-            .write(&Command::Hello {
+        client.state = client
+            .exchange(&Command::Hello {
                 version: PROTOCOL_VERSION,
                 token: token.trim().to_string(),
             })
             .await?;
-        client.read_reply().await?;
         Ok(client)
     }
 
@@ -49,10 +51,19 @@ impl ServiceClient {
         &self.state
     }
 
-    /// Send a command and return the service's state after it.
-    pub async fn send(&mut self, cmd: Command) -> Result<ForagerState> {
-        self.write(&cmd).await?;
-        self.read_reply().await
+    /// Send one command and return its state snapshot. Consume the connection
+    /// so a late reply after cancellation or timeout cannot answer another command.
+    pub async fn send(mut self, cmd: Command) -> Result<ForagerState> {
+        self.exchange(&cmd).await
+    }
+
+    async fn exchange(&mut self, cmd: &Command) -> Result<ForagerState> {
+        timeout(REPLY_TIMEOUT, async {
+            self.write(cmd).await?;
+            self.read_reply().await
+        })
+        .await
+        .context("Timed out waiting for the Forager service to reply")?
     }
 
     /// Wait for the next message from the service. `None` once it has closed
@@ -75,32 +86,22 @@ impl ServiceClient {
         Ok(())
     }
 
-    /// Read up to and including the state that ends the service's reply. An
-    /// error before it fails the reply.
+    /// Observer events can precede the terminal reply on the same socket.
     async fn read_reply(&mut self) -> Result<ForagerState> {
-        let mut failure = None;
         loop {
             match self.next_event().await? {
-                None => {
-                    return Err(failure.unwrap_or_else(|| anyhow!("The Forager service closed the connection")));
-                }
-                Some(Event::State(state)) => {
-                    return match failure {
-                        Some(e) => Err(e),
-                        None => Ok(state),
-                    };
-                }
-                Some(Event::Error { code, text }) => {
-                    if failure.is_none() {
-                        failure = Some(anyhow!("{text} ({code})"));
-                    }
-                }
-                Some(Event::VersionMismatch { min_version, max_version }) => {
+                None => return Err(anyhow!("The Forager service closed the connection")),
+                Some(Event::Reply(state)) => return Ok(state),
+                Some(Event::Error { code, text }) => return Err(anyhow!("{text} ({code})")),
+                Some(Event::VersionMismatch {
+                    min_version,
+                    max_version,
+                }) => {
                     return Err(anyhow!(
                         "The Forager service speaks protocol versions {min_version} to {max_version}, not {PROTOCOL_VERSION}"
                     ));
                 }
-                Some(Event::Notice { .. }) => {}
+                Some(Event::State(_) | Event::Notice { .. }) => {}
             }
         }
     }
@@ -110,4 +111,130 @@ impl ServiceClient {
 /// after it.
 pub async fn send_command_in(dir: &Path, cmd: Command) -> Result<ForagerState> {
     ServiceClient::connect(dir).await?.send(cmd).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::protocol::AuthToken;
+    use crate::service::{
+        ForagerService, socket::SocketConfig, state_machine::ServiceStateMachine,
+    };
+    use tokio::time::{Duration, timeout};
+
+    #[tokio::test]
+    async fn concurrent_commands_get_their_own_replies() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = ForagerService::start(SocketConfig::in_dir(dir.path(), AuthToken::new()))
+            .await
+            .unwrap();
+        let mut watcher = ServiceClient::connect(dir.path()).await.unwrap();
+        let starter = ServiceClient::connect(dir.path()).await.unwrap();
+        let joiner = ServiceClient::connect(dir.path()).await.unwrap();
+        let (start, joined) = timeout(Duration::from_secs(2), async {
+            tokio::join!(
+                starter.send(Command::Start),
+                joiner.send(Command::JoinHive {
+                    hub: "https://hub.example.com".into(),
+                    hive: "bees".into(),
+                })
+            )
+        })
+        .await
+        .unwrap();
+        assert!(start.unwrap_err().to_string().contains("SETUP_INCOMPLETE"));
+        assert_eq!(joined.unwrap().hive.unwrap().hive_name, "bees");
+        let event = timeout(Duration::from_secs(2), watcher.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(event, Some(Event::State(s)) if s.hive.as_ref().is_some_and(|h| h.hive_name == "bees"))
+        );
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn unreadable_command_returns_parse_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = ForagerService::start(SocketConfig::in_dir(dir.path(), AuthToken::new()))
+            .await
+            .unwrap();
+        let mut client = ServiceClient::connect(dir.path()).await.unwrap();
+        client
+            .writer
+            .write_all(b"{\"type\":\"FutureCommand\"}\n")
+            .await
+            .unwrap();
+        let error = timeout(Duration::from_secs(2), client.read_reply())
+            .await
+            .expect("parse error did not finish the reply")
+            .unwrap_err();
+        assert!(error.to_string().contains("parse_error"), "{error}");
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn service_rejects_the_old_reply_protocol() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = ForagerService::start(SocketConfig::in_dir(dir.path(), AuthToken::new()))
+            .await
+            .unwrap();
+        let stream = UnixStream::connect(service.socket_path()).await.unwrap();
+        let (rd, mut writer) = stream.into_split();
+        let hello = Command::Hello {
+            version: 1,
+            token: service.auth_token().to_string(),
+        };
+        writer
+            .write_all(hello.to_line().unwrap().as_bytes())
+            .await
+            .unwrap();
+        let line = timeout(
+            Duration::from_secs(2),
+            BufReader::new(rd).lines().next_line(),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            Event::from_line(&line).unwrap(),
+            Event::VersionMismatch {
+                min_version: 2,
+                max_version: 2
+            }
+        ));
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silent_service_hello_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), "test-token").unwrap();
+        // Keep the socket open without answering Hello.
+        let _listener = tokio::net::UnixListener::bind(dir.path().join("socket")).unwrap();
+        let error = timeout(Duration::from_secs(30), ServiceClient::connect(dir.path()))
+            .await
+            .expect("hello exceeded its deadline")
+            .err()
+            .expect("silent hello succeeded");
+        assert!(error.to_string().contains("Timed out"), "{error}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn silent_service_times_out() {
+        let (stream, _silent_peer) = UnixStream::pair().unwrap();
+        let (rd, writer) = stream.into_split();
+        let client = ServiceClient {
+            reader: BufReader::new(rd),
+            writer,
+            state: ServiceStateMachine::initial_state(),
+        };
+        let error = timeout(Duration::from_secs(30), client.send(Command::Start))
+            .await
+            .expect("command exceeded its deadline")
+            .unwrap_err();
+        assert!(error.to_string().contains("Timed out"), "{error}");
+    }
 }

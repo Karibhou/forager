@@ -12,9 +12,10 @@ use tracing::debug;
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
+    no_new_tasks_drain: bool,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
     /// Events produced by the command being handled. `handle_command` hands
-    /// them to the caller, which sends them to the connected windows.
+    /// them to the caller, which separates replies from observer updates.
     outbox: Vec<Event>,
 }
 
@@ -25,6 +26,7 @@ impl ServiceStateMachine {
     ) -> Self {
         Self {
             state: Self::initial_state(),
+            no_new_tasks_drain: false,
             shutdown_tx,
             outbox: Vec::new(),
         }
@@ -57,7 +59,7 @@ impl ServiceStateMachine {
     }
 
     /// Handle a command from a client. Returns the events the command
-    /// produced, in order, for the caller to send to connected windows.
+    /// produced, in order.
     pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<Vec<Event>> {
         debug!("Handling command: {:?}", cmd);
         self.outbox.clear();
@@ -121,36 +123,36 @@ impl ServiceStateMachine {
     }
 
     async fn handle_start(&mut self) -> Result<()> {
-        // Check setup
-        if self.state.setup.container_runtime != CheckResult::Ok
-            || self.state.setup.hivectl != CheckResult::Ok
-            || self.state.setup.github_signin != CheckResult::Ok
-            || self.state.setup.claude_signin != CheckResult::Ok
+        self.enter_working().await;
+        Ok(())
+    }
+
+    async fn enter_working(&mut self) {
+        let setup = &self.state.setup;
+        let failure = if setup.container_runtime != CheckResult::Ok
+            || setup.hivectl != CheckResult::Ok
+            || setup.github_signin != CheckResult::Ok
+            || setup.claude_signin != CheckResult::Ok
         {
-            let evt = Event::Error {
-                code: "SETUP_INCOMPLETE".to_string(),
-                text: "Setup checks not passed".to_string(),
-            };
-            self.broadcast_event(&evt).await;
-            return Ok(());
+            Some(("SETUP_INCOMPLETE", "Setup checks not passed"))
+        } else if self.state.hive.is_none() {
+            Some(("NO_HIVE", "No hive joined"))
+        } else if setup.consent != CheckResult::Ok {
+            Some(("CONSENT_NEEDED", "Consent required before starting work"))
+        } else {
+            None
+        };
+        if let Some((code, text)) = failure {
+            self.outbox.push(Event::Error {
+                code: code.into(),
+                text: text.into(),
+            });
+            return;
         }
-
-        if self.state.hive.is_none() {
-            let evt = Event::Error {
-                code: "NO_HIVE".to_string(),
-                text: "No hive joined".to_string(),
-            };
-            self.broadcast_event(&evt).await;
-            return Ok(());
-        }
-
-        // Transition to working
+        self.no_new_tasks_drain = false;
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.broadcast_state().await;
-
-        // In real implementation: hivectl relay start
-        Ok(())
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
@@ -171,28 +173,25 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
-        self.state.mode = Mode::Working;
-        self.state.reason = None;
-        self.broadcast_state().await;
-
-        // In real implementation: hivectl relay resume
+        self.enter_working().await;
         Ok(())
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
-        if enabled {
+        if enabled && self.state.mode != Mode::Draining {
+            self.no_new_tasks_drain = true;
             self.state.mode = Mode::Draining;
             self.state.reason = Some(Reason::no_work());
-        } else {
-            self.state.mode = Mode::Working;
-            self.state.reason = None;
+            self.broadcast_state().await;
+        } else if !enabled && self.no_new_tasks_drain {
+            self.enter_working().await;
         }
-        self.broadcast_state().await;
         Ok(())
     }
 
     async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
-        if self.state.mode == Mode::Working || self.state.mode == Mode::Paused {
+        if matches!(self.state.mode, Mode::Working | Mode::Paused | Mode::Draining) {
+            self.no_new_tasks_drain = false;
             if finish_first {
                 self.state.mode = Mode::Draining;
                 // In real implementation: hivectl relay drain
@@ -249,7 +248,7 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    /// Queue an event for all connected clients.
+    /// Queue an event produced by the current command.
     pub async fn broadcast_event(&mut self, event: &Event) {
         self.outbox.push(event.clone());
     }
@@ -280,17 +279,9 @@ mod tests {
 
     #[tokio::test]
     async fn state_machine_pause_resume() {
-        let (tx, _rx) = broadcast::channel(16);
-        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
-
-        // Simulate a running task
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
         sm.state.mode = Mode::Working;
-        sm.state.hive = Some(crate::core::state::HiveRef {
-            hub_url: "https://hub.example.com".into(),
-            hive_name: "test-hive".into(),
-            description: None,
-            open_work_count: 1,
-        });
 
         let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Paused);
@@ -300,5 +291,64 @@ mod tests {
         sm.handle_command(ServiceCommand::Resume).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Working);
         assert!(sm.state.reason.is_none());
+    }
+
+    fn machine_with_setup() -> ServiceStateMachine {
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
+        sm.state.setup.container_runtime = CheckResult::Ok;
+        sm.state.setup.hivectl = CheckResult::Ok;
+        sm.state.setup.github_signin = CheckResult::Ok;
+        sm.state.setup.claude_signin = CheckResult::Ok;
+        sm.state.hive = Some(HiveRef {
+            hub_url: "https://hub.example.com".into(),
+            hive_name: "test-hive".into(),
+            description: None,
+            open_work_count: 1,
+        });
+        sm
+    }
+
+    #[tokio::test]
+    async fn allow_new_tasks_leaves_idle_service_idle() {
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+    }
+
+    #[tokio::test]
+    async fn every_work_entry_requires_consent() {
+        for (mode, command) in [
+            (Mode::Idle, ServiceCommand::Start),
+            (Mode::Paused, ServiceCommand::Resume),
+            (Mode::Draining, ServiceCommand::SetNoNewTasks { enabled: false }),
+        ] {
+            let mut sm = machine_with_setup();
+            if mode == Mode::Draining {
+                sm.state.mode = Mode::Working;
+                sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+            } else {
+                sm.state.mode = mode;
+            }
+            let events = sm.handle_command(command.clone()).await.unwrap();
+            assert!(events.iter().any(|e| matches!(e, Event::Error { code, .. } if code == "CONSENT_NEEDED")), "{mode:?}: {events:?}");
+            assert_eq!(sm.state.mode, mode);
+            sm.state.setup.consent = CheckResult::Ok;
+            sm.handle_command(command).await.unwrap();
+            assert_eq!(sm.state.mode, Mode::Working);
+        }
+    }
+
+    #[tokio::test]
+    async fn allow_new_tasks_does_not_cancel_finish_first_quit() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.state.mode = Mode::Working;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::Quit { finish_first: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
     }
 }

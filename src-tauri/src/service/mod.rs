@@ -71,7 +71,7 @@ impl From<Command> for ServiceCommand {
 /// What the service shares with the handlers of its client connections.
 pub struct Shared {
     state_machine: Mutex<ServiceStateMachine>,
-    /// Every command's events, in the order the commands were handled.
+    /// Observer events, in the order the commands were handled.
     events: broadcast::Sender<Event>,
 }
 
@@ -81,35 +81,44 @@ impl Shared {
         self.state_machine.lock().await.current_state().clone()
     }
 
-    /// Handle a command and send its events to every connected client. The
-    /// events always end with the state after the command, which is the
-    /// sender's reply. Returns the events.
-    pub async fn handle(&self, cmd: ServiceCommand) -> Vec<Event> {
+    /// Handle a command, publishing observer events and returning only the
+    /// requester's terminal reply. Hold the lock through publication to keep
+    /// observers in command order.
+    pub async fn handle(&self, cmd: ServiceCommand) -> Event {
         let mut sm = self.state_machine.lock().await;
-        let mut events = match sm.handle_command(cmd).await {
+        let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
             Err(e) => {
                 error!("Command handling error: {}", e);
-                vec![Event::Error {
-                    code: "command_failed".to_string(),
+                return Event::Error {
+                    code: "command_failed".into(),
                     text: e.to_string(),
-                }]
+                };
             }
         };
-        if !matches!(events.last(), Some(Event::State(_))) {
-            events.push(Event::State(sm.current_state().clone()));
+        let mut snapshot = None;
+        for event in events {
+            match event {
+                Event::Error { .. } | Event::VersionMismatch { .. } => return event,
+                Event::State(state) => {
+                    if self.events.receiver_count() != 0 {
+                        let _ = self.events.send(Event::State(state.clone()));
+                    }
+                    snapshot = Some(state);
+                }
+                notice @ Event::Notice { .. } => {
+                    let _ = self.events.send(notice);
+                }
+                reply @ Event::Reply(_) => return reply,
+            }
         }
-        // Sent while the state machine is still locked, so every client sees
-        // changes in the order they were made.
-        for event in &events {
-            let _ = self.events.send(event.clone());
-        }
-        events
+        Event::Reply(snapshot.unwrap_or_else(|| sm.current_state().clone()))
     }
 
-    /// Subscribe to the events of every client's commands.
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.events.subscribe()
+    /// Take a snapshot and subscribe to changes after it, under the same lock.
+    pub async fn observe(&self) -> (ForagerState, broadcast::Receiver<Event>) {
+        let sm = self.state_machine.lock().await;
+        (sm.current_state().clone(), self.events.subscribe())
     }
 }
 
@@ -172,9 +181,8 @@ impl ForagerService {
 
     /// Send a command to the service from inside its own process.
     pub async fn send_command(&self, cmd: ServiceCommand) -> Result<()> {
-        let events = self.shared.handle(cmd).await;
-        match events.into_iter().find(|e| matches!(e, Event::Error { code, .. } if code == "command_failed")) {
-            Some(Event::Error { text, .. }) => Err(anyhow::anyhow!(text)),
+        match self.shared.handle(cmd).await {
+            Event::Error { text, code } => Err(anyhow::anyhow!("{text} ({code})")),
             _ => Ok(()),
         }
     }
@@ -353,9 +361,8 @@ mod tests {
         let dir = tempdir().unwrap();
         let service = start_in(dir.path()).await.unwrap();
 
-        let mut first = ServiceClient::connect(dir.path()).await.unwrap();
+        let first = ServiceClient::connect(dir.path()).await.unwrap();
         first.send(join("bees")).await.unwrap();
-        drop(first);
 
         let reopened = ServiceClient::connect(dir.path()).await.unwrap();
         assert_eq!(
@@ -371,7 +378,7 @@ mod tests {
         let service = start_in(dir.path()).await.unwrap();
 
         let mut watcher = ServiceClient::connect(dir.path()).await.unwrap();
-        let mut sender = ServiceClient::connect(dir.path()).await.unwrap();
+        let sender = ServiceClient::connect(dir.path()).await.unwrap();
         sender.send(join("bees")).await.unwrap();
 
         let event = timeout(Duration::from_secs(5), watcher.next_event())
@@ -391,7 +398,7 @@ mod tests {
     async fn second_service_leaves_the_first_alone() {
         let dir = tempdir().unwrap();
         let service = start_in(dir.path()).await.unwrap();
-        let mut client = ServiceClient::connect(dir.path()).await.unwrap();
+        let client = ServiceClient::connect(dir.path()).await.unwrap();
 
         let second = start_in(dir.path()).await;
         let err = second.err().expect("a second service started");
