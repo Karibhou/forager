@@ -1,6 +1,7 @@
 //! Hive client interface — the single boundary to hive.
 
 pub mod descriptions;
+#[cfg(any(test, feature = "test-support"))]
 pub mod fake;
 pub mod hivectl;
 pub mod http;
