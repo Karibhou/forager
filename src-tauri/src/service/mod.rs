@@ -358,7 +358,8 @@ pub async fn send_command(cmd: Command) -> Result<ForagerState, String> {
 }
 
 /// Pass the running service's state to the window as it changes, as the
-/// `forager://state` event. Reconnects when the service restarts.
+/// `forager://state` event and on the status surfaces (see `tray`).
+/// Reconnects when the service restarts.
 pub async fn watch_state(app_handle: tauri::AppHandle) {
     use tauri::Emitter;
 
@@ -366,10 +367,12 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
         match ServiceClient::connect(&socket::default_dir()).await {
             Ok(mut client) => {
                 let _ = app_handle.emit("forager://state", client.state());
+                crate::tray::show(&app_handle, client.state());
                 loop {
                     match client.next_event().await {
                         Ok(Some(Event::State(state))) => {
                             let _ = app_handle.emit("forager://state", &state);
+                            crate::tray::show(&app_handle, &state);
                         }
                         Ok(Some(_)) => {}
                         Ok(None) => break,
@@ -379,8 +382,14 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
                         }
                     }
                 }
+                // The connection is lost: without this, the tray would
+                // keep the last state's icon while no state arrives.
+                crate::tray::show_disconnected(&app_handle);
             }
-            Err(e) => warn!("Cannot connect to the service: {}", e),
+            Err(e) => {
+                warn!("Cannot connect to the service: {}", e);
+                crate::tray::show_disconnected(&app_handle);
+            }
         }
         tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
     }

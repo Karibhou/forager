@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  announcement,
+  fields,
+  formatElapsed,
+  modeLabel,
+  pauseControl,
+  quotaText,
+  statusKind,
+  whyLine,
+  windowTitle,
+} from "./simple-view-model.ts";
+import type { Mode, SimpleState } from "./simple-view-model.ts";
+
+const MODES: Mode[] = ["Working", "Draining", "Paused", "Idle", "NeedsAttention"];
+
+// State as the service serializes it.
+const working = (): SimpleState =>
+  JSON.parse(`{
+    "mode": "Working",
+    "reason": null,
+    "hive": { "hub_url": "https://hub.example", "hive_name": "example-hive" },
+    "relay": { "hive_name": "example-hive", "status": "working", "isolation": "podman", "version": "6.0.0" },
+    "task": { "repository": "example-org/example-repo", "issue_or_pr": "#123", "elapsed_seconds": 1080, "progress": "Running the tests" },
+    "quota": { "tool": "Claude Code", "percent_remaining": 62, "reserve_percent": 20, "window_reset_seconds": null }
+  }`);
+
+const value = (state: SimpleState, key: string, since = 0) => fields(state, since).find((f) => f.key === key)?.value;
+
+test("a running task shows its hive, repository, task, running time and progress", () => {
+  const state = working();
+  assert.equal(value(state, "hive"), "example-hive");
+  assert.equal(value(state, "repository"), "example-org/example-repo");
+  assert.equal(value(state, "task"), "#123");
+  assert.equal(value(state, "elapsed"), "18 min");
+  assert.equal(value(state, "progress"), "Running the tests");
+  assert.equal(value(state, "tool"), "Claude Code");
+  assert.equal(value(state, "isolation"), "Container (podman)");
+  assert.equal(value(state, "quota"), "62% left · stops at your 20% reserve");
+});
+
+test("the running time counts on between snapshots, but not while paused", () => {
+  const state = working();
+  assert.equal(value(state, "elapsed", 120), "20 min");
+  state.mode = "Paused";
+  assert.equal(value(state, "elapsed", 120), "18 min");
+});
+
+test("a bare issue number reads as #number, and missing progress is said", () => {
+  const state = working();
+  state.task = { ...state.task!, issue_or_pr: "45", progress: null };
+  assert.equal(value(state, "task"), "#45");
+  assert.equal(value(state, "progress"), "No progress reported yet");
+});
+
+test("with no task the rows say so", () => {
+  const state = { ...working(), mode: "Idle" as Mode, task: null, quota: null };
+  assert.equal(value(state, "task"), "No task");
+  assert.equal(value(state, "elapsed"), "—");
+  assert.equal(value(state, "quota"), "Not measured yet");
+});
+
+test("running times read in words", () => {
+  assert.equal(formatElapsed(0), "less than a minute");
+  assert.equal(formatElapsed(59), "less than a minute");
+  assert.equal(formatElapsed(60), "1 min");
+  assert.equal(formatElapsed(3600), "1 h");
+  assert.equal(formatElapsed(3900), "1 h 5 min");
+  assert.equal(quotaText(null), "Not measured yet");
+});
+
+test("working, paused, idle and needs-attention are told apart in words and kind", () => {
+  const kinds = new Set(MODES.map((mode) => statusKind(mode, true)));
+  assert.deepEqual([...kinds].sort(), ["attention", "idle", "paused", "working"]);
+  assert.equal(new Set(MODES.map(modeLabel)).size, MODES.length);
+  // The same words forager-core puts in the window title.
+  assert.equal(windowTitle("Working"), "Forager — Working");
+  assert.equal(windowTitle("NeedsAttention"), "Forager — Needs attention");
+  assert.equal(windowTitle("Draining"), "Forager — Finishing the current task");
+});
+
+test("draining with nothing to finish shows the idle kind", () => {
+  assert.equal(statusKind("Draining", true), "working");
+  assert.equal(statusKind("Draining", false), "idle");
+});
+
+test("the why line gives the reason, or a plain line for idle", () => {
+  const state = { ...working(), mode: "Idle" as Mode, task: null };
+  assert.equal(whyLine(state), "Waiting for a task from the hive.");
+  state.reason = { QuotaReserveReached: { action: "Work will resume after your quota resets" } };
+  assert.equal(whyLine(state), "Quota reserve reached; waiting for reset. Work will resume after your quota resets.");
+  assert.equal(whyLine(working()), "");
+});
+
+test("state changes are announced once, clock ticks are not", () => {
+  const first = working();
+  assert.equal(announcement(null, first), "Forager: Working. example-org/example-repo #123.");
+  assert.equal(announcement(first, { ...working(), task: { ...first.task!, elapsed_seconds: 2000 } }), null);
+  const paused: SimpleState = { ...working(), mode: "Paused", reason: { Paused: { action: "Click Resume to continue" } } };
+  assert.equal(announcement(first, paused), "Forager: Paused. Paused by you. Click Resume to continue.");
+  const needsAttention: SimpleState = {
+    ...working(),
+    mode: "NeedsAttention",
+    task: null,
+    reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } },
+  };
+  const consentNeeded: SimpleState = {
+    ...needsAttention,
+    reason: { ConsentNeeded: { action: "Review and confirm the consent statement" } },
+  };
+  assert.equal(
+    announcement(needsAttention, consentNeeded),
+    "Forager: Needs attention. Consent required before starting work. Review and confirm the consent statement.",
+  );
+  assert.equal(announcement(consentNeeded, { ...consentNeeded }), null);
+});
+
+test("Pause resumes when paused and waits for a relay", () => {
+  assert.deepEqual(pauseControl(working()), { label: "Pause", disabled: false });
+  assert.deepEqual(pauseControl({ ...working(), mode: "Paused" }), { label: "Resume", disabled: false });
+  assert.deepEqual(pauseControl({ ...working(), relay: null }), { label: "Pause", disabled: true });
+});
+
+test("status surfaces agree with the shared Rust and TypeScript fixture", () => {
+  const rows = JSON.parse(readFileSync(new URL("../tests/fixtures/status-modes.json", import.meta.url), "utf8"));
+  assert.deepEqual([...new Set(rows.map((row: { mode: Mode }) => row.mode))].sort(), [...MODES].sort());
+  for (const { mode, task, kind, label } of rows) {
+    assert.equal(statusKind(mode, task), kind);
+    assert.equal(modeLabel(mode), label);
+  }
+});

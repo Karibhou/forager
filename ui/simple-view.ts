@@ -1,0 +1,137 @@
+// Simple View: while a task runs, its hive, repository, issue or pull
+// request, running time and progress; Forager's state in words, colour and
+// shape; Pause and "No new tasks".
+
+import {
+  KIND_MARK,
+  announcement,
+  fields,
+  modeLabel,
+  pauseControl,
+  statusKind,
+  whyLine,
+  windowTitle,
+} from "./simple-view-model.ts";
+import type { SimpleState } from "./simple-view-model.ts";
+import { invoke, listen } from "./tauri.ts";
+
+const byId = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element: ${id}`);
+  return el as T;
+};
+
+let state: SimpleState | null = null;
+let shown: SimpleState | null = null;
+// When the state arrived, so the running time counts on between snapshots.
+let receivedAt = Date.now();
+
+function renderDetails(): void {
+  if (!state) return;
+  const since = Math.floor((Date.now() - receivedAt) / 1000);
+  const list = byId<HTMLDListElement>("details");
+  const rows = fields(state, since);
+  if (list.childElementCount !== rows.length * 2) {
+    list.replaceChildren(
+      ...rows.flatMap((row) => {
+        const term = document.createElement("dt");
+        term.textContent = row.label;
+        const value = document.createElement("dd");
+        value.dataset.field = row.key;
+        return [term, value];
+      }),
+    );
+  }
+  for (const row of rows) {
+    const value = list.querySelector<HTMLElement>(`dd[data-field="${row.key}"]`);
+    if (value && value.textContent !== row.value) value.textContent = row.value;
+  }
+}
+
+function render(): void {
+  if (!state) return;
+  const kind = statusKind(state.mode, state.task !== null);
+  byId("state").dataset.kind = kind;
+  byId("state-mark").textContent = KIND_MARK[kind];
+  byId("state-label").textContent = modeLabel(state.mode);
+  document.title = windowTitle(state.mode);
+
+  renderDetails();
+  byId("why").textContent = whyLine(state);
+
+  const pause = pauseControl(state);
+  const button = byId<HTMLButtonElement>("btn-pause");
+  button.textContent = pause.label;
+  button.disabled = pause.disabled;
+
+  const checkbox = byId<HTMLInputElement>("no-new-tasks");
+  checkbox.disabled = false;
+  checkbox.checked = state.mode === "Draining";
+
+  const action = byId<HTMLAnchorElement>("attention-action");
+  const reason = state.mode === "NeedsAttention" ? state.reason : null;
+  action.hidden = true;
+  if (reason?.ConsentNeeded) {
+    action.href = "consent.html";
+    action.textContent = "Review consent";
+    action.hidden = false;
+  } else if (reason?.SetupIncomplete || reason?.LoginExpired) {
+    action.href = "first-run.html";
+    action.textContent = "Open setup checklist";
+    action.hidden = false;
+  }
+
+  const said = announcement(shown, state);
+  if (said !== null) byId("announce").textContent = said;
+  shown = state;
+}
+
+function receive(next: SimpleState): void {
+  byId("connection-error").textContent = "";
+  state = next;
+  receivedAt = Date.now();
+  render();
+}
+
+function showDisconnected(message: string): void {
+  byId("state").dataset.kind = "disconnected";
+  byId("state-mark").textContent = KIND_MARK.disconnected;
+  byId("state-label").textContent = "Not connected";
+  document.title = "Forager — Not connected";
+  byId("connection-error").textContent = message;
+}
+
+async function send(command: string, args?: Record<string, unknown>): Promise<void> {
+  byId("error").textContent = "";
+  try {
+    receive(await invoke<SimpleState>(command, args));
+  } catch (err) {
+    byId("error").textContent = `Forager could not do that: ${err}`;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  byId("btn-pause").addEventListener("click", () => {
+    void send(state?.mode === "Paused" ? "resume" : "pause");
+  });
+  const checkbox = byId<HTMLInputElement>("no-new-tasks");
+  checkbox.addEventListener("change", async () => {
+    await send("set_no_new_tasks", { enabled: checkbox.checked });
+    checkbox.checked = state?.mode === "Draining";
+  });
+
+  try {
+    await listen<SimpleState>("forager://state", receive);
+  } catch (err) {
+    showDisconnected(`Forager could not subscribe to background service updates: ${err}`);
+    return;
+  }
+  try {
+    const initial = await invoke<SimpleState>("get_state");
+    if (!state) receive(initial);
+  } catch (err) {
+    if (!state) showDisconnected(`Forager's background service is not answering: ${err}`);
+  }
+  // Keep the running time current; the service sends a state only on change.
+  setInterval(renderDetails, 15_000);
+});

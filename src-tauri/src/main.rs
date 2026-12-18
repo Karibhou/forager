@@ -5,16 +5,34 @@ mod setup;
 mod service;
 mod autostart;
 mod commands;
+mod tray;
 
-use tauri::{Manager, WebviewWindowBuilder, webview::PageLoadEvent};
+use tauri::{Manager, RunEvent, WebviewWindowBuilder, webview::PageLoadEvent};
 
 fn main() -> tauri::Result<()> {
-    tauri::Builder::default()
+    // The background service is this same executable, started again with
+    // `--service` by the window process. It must not take part in
+    // single-instance detection: the window process that spawned it
+    // already holds the name, and the plugin exits any process that finds
+    // the name taken.
+    let service_mode = std::env::args().any(|arg| arg == "--service");
+
+    let mut builder = tauri::Builder::default();
+    if !service_mode {
+        // Registered first, as the plugin asks: a second launch ends in
+        // this callback, in the first process, rather than leaving a
+        // second process with a second tray icon behind the first.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::open_window(app);
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(commands::SignInState::default())
+        .manage(tray::StatusSurfaces::default())
         .on_page_load(|webview, page| {
             if webview.label() == "main" && page.event() == PageLoadEvent::Started {
                 // A reload or navigation abandons the previous page's device flow.
@@ -38,6 +56,7 @@ fn main() -> tauri::Result<()> {
                 if let Err(e) = service::ensure_service_running().await {
                     eprintln!("Failed to start service: {}", e);
                 }
+                tray::start(&handle).await;
                 service::watch_state(handle).await;
             });
 
@@ -69,5 +88,16 @@ fn main() -> tauri::Result<()> {
             commands::show_settings,
             commands::close_permissions_window,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?;
+
+    app.run(|app, event| {
+        // With a tray icon, closing the window leaves the icon showing the
+        // state; "Hide status icon" in its menu ends this process.
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            if app.state::<tray::StatusSurfaces>().has_tray() {
+                api.prevent_exit();
+            }
+        }
+    });
+    Ok(())
 }
