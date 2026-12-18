@@ -1024,6 +1024,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
+ "forager-core",
  "hex",
  "pretty_assertions",
  "rand 0.8.8",
