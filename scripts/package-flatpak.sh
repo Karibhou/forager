@@ -37,11 +37,12 @@ bundle="Forager-$arch.flatpak"
 flatpak build-bundle --arch="$arch" --runtime-repo="$flathub" \
     "$work/repo" "$out/$bundle" "$app" stable
 
-# Verify that the actual bundle installs and its executable and tray library
-# resolve their dependencies against the runtime (without the SDK).
-flatpak --user install --noninteractive --bundle "$out/$bundle"
+# Verify that the app's executable and tray library resolve their dependencies
+# against the runtime (without the SDK). Run in the build directory with
+# --runtime instead of installing: any flatpak install needs a session helper
+# on the bus that the packaging container lacks.
 # shellcheck disable=SC2016 # Expand the dependency check inside the Flatpak.
-flatpak run --command=sh "$app" -ec '
+flatpak build --runtime "$work/build" sh -ec '
     dependencies=$(ldd /app/bin/forager && ldd /app/lib/libayatana-appindicator3.so.1)
     printf "%s\n" "$dependencies"
     if printf "%s\n" "$dependencies" | grep -q "not found"; then
