@@ -3,6 +3,16 @@
 use crate::hive::{Admission, HiveError, HiveListing, HiveRef};
 use std::time::Duration;
 
+/// The transport every [`HttpClient`] uses: a 30 second timeout, and
+/// redirects are never followed, so [`HttpClient::check_redirect`] sees them.
+fn build_client() -> Result<reqwest::Client, HiveError> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none()) // Never follow redirects
+        .build()
+        .map_err(|e| HiveError::HttpFailed(e.to_string()))
+}
+
 /// HTTP client for hub/hive API.
 pub struct HttpClient {
     client: reqwest::Client,
@@ -13,11 +23,7 @@ pub struct HttpClient {
 impl HttpClient {
     /// Create a new HTTP client for a hub.
     pub fn new(hub_url: String, auth_token: Option<String>) -> Result<Self, HiveError> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none()) // Never follow redirects
-            .build()
-            .map_err(|e| HiveError::HttpFailed(e.to_string()))?;
+        let client = build_client()?;
 
         // Validate HTTPS
         if !hub_url.starts_with("https://") {
@@ -175,13 +181,16 @@ impl HttpClient {
 
     /// Join a hive (requires auth token).
     pub async fn join(&self, hive: &str) -> Result<HiveRef, HiveError> {
-        let token = self.auth_token.as_ref().ok_or_else(|| {
-            HiveError::HttpFailed("authentication required to join hive".to_string())
-        })?;
+        if self.auth_token.is_none() {
+            return Err(HiveError::HttpFailed(
+                "authentication required to join hive".to_string(),
+            ));
+        }
 
+        // `request` attaches the bearer token; adding it again here would
+        // send a second Authorization header.
         let response = self
             .request(reqwest::Method::POST, &format!("/api/hives/{}/join", hive))
-            .bearer_auth(token)
             .send()
             .await
             .map_err(|e| HiveError::HttpFailed(e.to_string()))?;
@@ -536,5 +545,425 @@ mod tests {
         assert!(allowed.allowed);
         assert!(allowed.accepted_models.is_empty());
         assert_eq!(allowed.min_effort, None);
+    }
+
+    // The request paths below run against a plain-HTTP server on loopback.
+    // `HttpClient::new` only takes HTTPS, so these tests build the client
+    // from the same `build_client` transport (no redirects followed) and
+    // point it at the local server directly.
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    /// Not shaped like a credential, so the test logs pass the scan.
+    const JOIN_SECRET: &str = "join-placeholder";
+
+    /// One canned reply: status, extra header lines (each ending in CRLF)
+    /// and body.
+    struct Reply {
+        status: u16,
+        headers: &'static str,
+        body: String,
+    }
+
+    fn reply(status: u16, body: &str) -> Reply {
+        Reply {
+            status,
+            headers: "",
+            body: body.to_string(),
+        }
+    }
+
+    /// Answer one connection per reply, in order; return the base URL and a
+    /// handle yielding the request heads that were received.
+    async fn serve(replies: Vec<Reply>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for Reply {
+                status,
+                headers,
+                body,
+            } in replies
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = stream.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "client closed before sending a request");
+                    raw.extend_from_slice(&buf[..n]);
+                }
+                let answer = format!(
+                    "HTTP/1.1 {status} X\r\n{headers}content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(answer.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+                requests.push(String::from_utf8_lossy(&raw).into_owned());
+            }
+            requests
+        });
+        (base, server)
+    }
+
+    fn local_client(base: &str, auth_token: Option<&str>) -> HttpClient {
+        HttpClient {
+            client: build_client().unwrap(),
+            hub_url: format!("{base}/"),
+            auth_token: auth_token.map(str::to_string),
+        }
+    }
+
+    /// The request line of a received request, e.g. `GET /api/hives HTTP/1.1`.
+    fn request_line(request: &str) -> &str {
+        request.lines().next().unwrap_or("")
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_refused_not_followed() {
+        let (base, server) = serve(vec![Reply {
+            status: 302,
+            headers: "location: https://elsewhere.example/api/registry\r\n",
+            body: String::new(),
+        }])
+        .await;
+        let client = local_client(&base, None);
+        match client.get_json("/api/registry").await {
+            Err(HiveError::RedirectRefused { from, to }) => {
+                assert!(from.starts_with(&base), "{from}");
+                assert!(from.ends_with("/api/registry"), "{from}");
+                assert_eq!(to, "https://elsewhere.example/api/registry");
+            }
+            other => panic!("expected RedirectRefused, got {other:?}"),
+        }
+        // Only the one request was made: the redirect was not followed.
+        assert_eq!(server.await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_redirect_without_location_is_an_http_error() {
+        let (base, server) = serve(vec![reply(301, "")]).await;
+        let client = local_client(&base, None);
+        match client.get_json("/api/registry").await {
+            Err(HiveError::HttpFailed(msg)) => assert!(msg.contains("301"), "{msg}"),
+            other => panic!("expected HttpFailed, got {other:?}"),
+        }
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn get_json_maps_not_found_success_and_server_errors() {
+        let (base, server) = serve(vec![
+            reply(404, "gone"),
+            reply(503, "hub is down"),
+            reply(200, r#"{"ok": true}"#),
+            reply(200, "not json"),
+        ])
+        .await;
+        let client = local_client(&base, None);
+
+        assert_eq!(client.get_json("/a").await.unwrap(), None);
+        match client.get_json("/b").await {
+            Err(HiveError::HttpFailed(msg)) => {
+                assert!(msg.contains("503"), "{msg}");
+                assert!(msg.contains("hub is down"), "{msg}");
+            }
+            other => panic!("expected HttpFailed, got {other:?}"),
+        }
+        assert_eq!(
+            client.get_json("/c").await.unwrap(),
+            Some(serde_json::json!({"ok": true}))
+        );
+        assert!(matches!(
+            client.get_json("/d").await,
+            Err(HiveError::JsonParseFailed(_))
+        ));
+
+        let requests = server.await.unwrap();
+        let lines: Vec<&str> = requests.iter().map(|r| request_line(r)).collect();
+        assert_eq!(
+            lines,
+            vec![
+                "GET /a HTTP/1.1",
+                "GET /b HTTP/1.1",
+                "GET /c HTTP/1.1",
+                "GET /d HTTP/1.1"
+            ]
+        );
+        // No token configured, so none is sent.
+        assert!(!requests[0].to_ascii_lowercase().contains("authorization"));
+    }
+
+    #[tokio::test]
+    async fn get_json_reports_an_unreachable_hub() {
+        // Bind, then drop, so nothing is listening on the port.
+        let base = {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            format!("http://{}", listener.local_addr().unwrap())
+        };
+        let client = local_client(&base, None);
+        assert!(matches!(
+            client.get_json("/api/registry").await,
+            Err(HiveError::HttpFailed(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn hubs_hives_reads_the_registry() {
+        let registry = serde_json::json!({"hives": [
+            {"projectName": "Forager", "name": "forager", "org": "hivecommons",
+             "dashboardUrl": "https://forager.example", "actionableIssues": 3, "actionablePRs": 2}
+        ]});
+        let (base, server) = serve(vec![reply(200, &registry.to_string())]).await;
+        let hives = local_client(&base, None).hubs_hives().await.unwrap();
+        assert_eq!(hives.len(), 1);
+        assert_eq!(hives[0].name, "forager");
+        assert_eq!(
+            hives[0].hub_url.as_deref(),
+            Some("wss://forager.example/contribute")
+        );
+        assert_eq!(hives[0].open_work, Some(5));
+        let requests = server.await.unwrap();
+        assert_eq!(request_line(&requests[0]), "GET /api/registry HTTP/1.1");
+    }
+
+    #[tokio::test]
+    async fn hubs_hives_falls_back_to_the_older_hive_list() {
+        let listing = serde_json::json!({"hives": [
+            {"project_name": "Old Hub Hive", "hub_url": "https://old.example"}
+        ]});
+        let (base, server) = serve(vec![reply(404, ""), reply(200, &listing.to_string())]).await;
+        let hives = local_client(&base, None).hubs_hives().await.unwrap();
+        assert_eq!(hives.len(), 1);
+        assert_eq!(hives[0].name, "old-hub-hive");
+        let requests = server.await.unwrap();
+        let lines: Vec<&str> = requests.iter().map(|r| request_line(r)).collect();
+        assert_eq!(
+            lines,
+            vec!["GET /api/registry HTTP/1.1", "GET /api/hives HTTP/1.1"]
+        );
+    }
+
+    #[tokio::test]
+    async fn hubs_hives_fails_when_neither_list_is_served() {
+        let (base, server) = serve(vec![reply(404, ""), reply(404, "")]).await;
+        match local_client(&base, None).hubs_hives().await {
+            Err(HiveError::HttpFailed(msg)) => {
+                assert!(msg.contains("/api/registry"), "{msg}");
+                assert!(msg.contains("/api/hives"), "{msg}");
+            }
+            other => panic!("expected HttpFailed, got {other:?}"),
+        }
+        assert_eq!(server.await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn check_model_reads_allowed_and_denied_answers() {
+        let allowed_answer = include_str!("../../tests/hive_fixtures/model_check_allowed.json");
+        let denied_answer = include_str!("../../tests/hive_fixtures/model_check_denied.json");
+        let flat_denial = serde_json::json!({
+            "allowed": false, "reason": "Model not in accepted list",
+            "accepted_models": ["claude-opus-*"], "accepted_models_are_patterns": true,
+            "min_reasoning_effort": "high"
+        });
+        let (base, server) = serve(vec![
+            reply(200, allowed_answer),
+            reply(200, denied_answer),
+            reply(200, &flat_denial.to_string()),
+        ])
+        .await;
+        let client = local_client(&base, None);
+
+        let allowed = client
+            .check_model("claude", "claude-opus-5-5", "high")
+            .await
+            .unwrap();
+        assert!(allowed.allowed);
+        assert!(allowed.accepted_models.is_empty());
+
+        // The fixture wraps its answer in an envelope; anything that does not
+        // say `allowed: true` at the top level is a denial.
+        let denied = client.check_model("claude", "gpt-x", "low").await.unwrap();
+        assert!(!denied.allowed);
+
+        let refused = client
+            .check_model("claude", "claude-haiku", "low")
+            .await
+            .unwrap();
+        assert!(!refused.allowed);
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("Model not in accepted list")
+        );
+        assert_eq!(refused.accepted_models, vec!["claude-opus-*".to_string()]);
+        assert!(refused.accepted_models_are_patterns);
+        assert_eq!(refused.min_effort.as_deref(), Some("high"));
+
+        let requests = server.await.unwrap();
+        assert_eq!(
+            request_line(&requests[0]),
+            "GET /api/contribute/check?backend=claude&model=claude-opus-5-5&effort=high HTTP/1.1"
+        );
+    }
+
+    #[tokio::test]
+    async fn check_model_surfaces_errors() {
+        let (base, server) = serve(vec![
+            reply(500, "boom"),
+            reply(200, "<html>"),
+            Reply {
+                status: 307,
+                headers: "location: https://elsewhere.example/check\r\n",
+                body: String::new(),
+            },
+        ])
+        .await;
+        let client = local_client(&base, None);
+        match client.check_model("claude", "m", "low").await {
+            Err(HiveError::HttpFailed(msg)) => {
+                assert!(msg.contains("500") && msg.contains("boom"), "{msg}")
+            }
+            other => panic!("expected HttpFailed, got {other:?}"),
+        }
+        assert!(matches!(
+            client.check_model("claude", "m", "low").await,
+            Err(HiveError::JsonParseFailed(_))
+        ));
+        assert!(matches!(
+            client.check_model("claude", "m", "low").await,
+            Err(HiveError::RedirectRefused { .. })
+        ));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn hive_api_version_reads_present_absent_and_odd_fields() {
+        let (base, server) = serve(vec![
+            reply(200, r#"{"api_version": "2"}"#),
+            reply(200, r#"{"status": "ok"}"#),
+            reply(200, r#"{"api_version": 2}"#),
+        ])
+        .await;
+        let client = local_client(&base, None);
+        assert_eq!(
+            client.hive_api_version().await.unwrap().as_deref(),
+            Some("2")
+        );
+        assert_eq!(client.hive_api_version().await.unwrap(), None);
+        // A non-string version is treated as absent, not as an error.
+        assert_eq!(client.hive_api_version().await.unwrap(), None);
+        let requests = server.await.unwrap();
+        assert_eq!(
+            request_line(&requests[0]),
+            "GET /api/contribute/status HTTP/1.1"
+        );
+    }
+
+    #[tokio::test]
+    async fn hive_api_version_surfaces_errors() {
+        let (base, server) = serve(vec![
+            reply(502, "bad gateway"),
+            reply(200, "not json"),
+            Reply {
+                status: 308,
+                headers: "location: https://elsewhere.example/status\r\n",
+                body: String::new(),
+            },
+        ])
+        .await;
+        let client = local_client(&base, None);
+        match client.hive_api_version().await {
+            Err(HiveError::HttpFailed(msg)) => assert!(msg.contains("502"), "{msg}"),
+            other => panic!("expected HttpFailed, got {other:?}"),
+        }
+        assert!(matches!(
+            client.hive_api_version().await,
+            Err(HiveError::JsonParseFailed(_))
+        ));
+        assert!(matches!(
+            client.hive_api_version().await,
+            Err(HiveError::RedirectRefused { .. })
+        ));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn join_returns_a_hive_ref_and_sends_the_token() {
+        let (base, server) = serve(vec![
+            reply(200, r#"{"description": "Desktop app", "open_work": 7}"#),
+            reply(200, r#"{}"#),
+        ])
+        .await;
+        let client = local_client(&base, Some(JOIN_SECRET));
+
+        let joined = client.join("forager").await.unwrap();
+        assert_eq!(joined.hub_url, format!("{base}/"));
+        assert_eq!(joined.hive_name, "forager");
+        assert_eq!(joined.description.as_deref(), Some("Desktop app"));
+        assert_eq!(joined.open_work_count, 7);
+
+        let bare = client.join("other").await.unwrap();
+        assert_eq!(bare.description, None);
+        assert_eq!(bare.open_work_count, 0);
+
+        let requests = server.await.unwrap();
+        assert_eq!(
+            request_line(&requests[0]),
+            "POST /api/hives/forager/join HTTP/1.1"
+        );
+        // Check the header without printing the request: it carries the token.
+        let expected = format!("authorization: bearer {JOIN_SECRET}\r\n");
+        let head = requests[0].to_ascii_lowercase();
+        assert!(
+            head.contains(&expected),
+            "the join request did not carry the bearer token"
+        );
+        assert_eq!(
+            head.matches("authorization:").count(),
+            1,
+            "one authorization header"
+        );
+    }
+
+    #[tokio::test]
+    async fn join_needs_a_token_and_surfaces_failures() {
+        // Without a token nothing is sent at all.
+        let unauthenticated = local_client("http://127.0.0.1:9", None);
+        match unauthenticated.join("forager").await {
+            Err(HiveError::HttpFailed(msg)) => {
+                assert!(msg.contains("authentication required"), "{msg}")
+            }
+            other => panic!("expected HttpFailed, got {other:?}"),
+        }
+
+        let (base, server) = serve(vec![
+            reply(403, "not a member"),
+            reply(200, "not json"),
+            Reply {
+                status: 302,
+                headers: "location: https://elsewhere.example/login\r\n",
+                body: String::new(),
+            },
+        ])
+        .await;
+        let client = local_client(&base, Some(JOIN_SECRET));
+        match client.join("forager").await {
+            Err(HiveError::HttpFailed(msg)) => {
+                assert!(msg.contains("403") && msg.contains("not a member"), "{msg}")
+            }
+            Err(_) => panic!("expected HttpFailed"),
+            Ok(_) => panic!("expected a failure"),
+        }
+        assert!(matches!(
+            client.join("forager").await,
+            Err(HiveError::JsonParseFailed(_))
+        ));
+        assert!(matches!(
+            client.join("forager").await,
+            Err(HiveError::RedirectRefused { .. })
+        ));
+        server.await.unwrap();
     }
 }
