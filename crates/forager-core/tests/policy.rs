@@ -7,7 +7,7 @@ use forager_core::hive::hivectl::parse_relay_status;
 use forager_core::hive::{Hive, RelayQuota, RelayStatus, RelayTask};
 use forager_core::reason::{LoginType, Reason};
 use forager_core::service::policy::{QuotaVerdict, check_hive_version, quota_verdict};
-use forager_core::service::relay::{Poll, Relay, observe};
+use forager_core::service::relay::{Poll, Relay, observe, status_reason};
 use forager_core::state::{self, Mode};
 
 const RESERVE: u8 = 20;
@@ -505,5 +505,30 @@ fn a_fractional_quota_reading_is_read_in_whole_percents() {
             left_percent: 42,
             reserve_percent: 20
         }
+    );
+}
+
+#[test]
+fn an_expired_github_login_is_named_as_github() {
+    let github = parse_relay_status(&serde_json::json!({
+        "schema": "hive.relay.status/v1",
+        "state": "held",
+        "reason": "login_expired",
+        "login": "github",
+        "isolation": { "runtime": "podman" }
+    }));
+    assert_eq!(
+        status_reason(&github),
+        Some(Reason::login_expired(LoginType::Github))
+    );
+    let ai_tool = parse_relay_status(&serde_json::json!({
+        "state": "held",
+        "reason": "login_expired",
+        "login": "ai_tool",
+        "isolation": { "runtime": "podman" }
+    }));
+    assert_eq!(
+        status_reason(&ai_tool),
+        Some(Reason::login_expired(LoginType::Claude))
     );
 }
