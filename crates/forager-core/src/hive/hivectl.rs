@@ -585,6 +585,7 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
         status: first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string()),
         readiness,
         idle_reason: first(&["reason", "idle_reason"]),
+        login: first(&["login"]),
         current_task,
         isolation: data.get("isolation").and_then(isolation_text),
         version: first(&["version"]),

@@ -265,6 +265,7 @@ fn relay_status_maps_to_reasons_correctly() {
         status: "working".to_string(),
         readiness: std::collections::HashMap::new(),
         idle_reason: None,
+        login: None,
         current_task: Some(forager_core::hive::RelayTask {
             repository: "owner/repo".to_string(),
             issue_or_pr: "#123".to_string(),

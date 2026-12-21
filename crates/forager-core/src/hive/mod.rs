@@ -76,6 +76,9 @@ pub struct RelayStatus {
     pub status: String,
     pub readiness: HashMap<String, String>,
     pub idle_reason: Option<String>,
+    /// The sign-in a `login_expired` hold is for: `github` or `ai_tool`.
+    #[serde(default)]
+    pub login: Option<String>,
     pub current_task: Option<RelayTask>,
     pub isolation: Option<String>,
     pub version: Option<String>,

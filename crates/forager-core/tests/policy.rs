@@ -29,6 +29,7 @@ fn status(state: &str, quota: Option<RelayQuota>) -> RelayStatus {
         status: state.into(),
         readiness: Default::default(),
         idle_reason: Some("no_work".into()),
+        login: None,
         current_task: None,
         isolation: Some("podman".into()),
         version: Some("1.2.0".into()),

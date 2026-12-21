@@ -513,12 +513,13 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
     from_idle.or_else(|| readiness_says("quota-held").then(Reason::quota_reserve_reached))
 }
 
-/// Which login a relay's login hold is for: GitHub when its readiness says
-/// so, otherwise the AI tool's.
+/// Which login a relay's login hold is for: GitHub when the status's
+/// `login` or its readiness says so, otherwise the AI tool's.
 fn expired_login(status: &RelayStatus) -> LoginType {
-    let github_expired = ["github", "github_login"]
-        .iter()
-        .any(|key| status.readiness.get(*key).is_some_and(|v| v == "expired"));
+    let github_expired = status.login.as_deref() == Some("github")
+        || ["github", "github_login"]
+            .iter()
+            .any(|key| status.readiness.get(*key).is_some_and(|v| v == "expired"));
     if github_expired {
         LoginType::Github
     } else {
