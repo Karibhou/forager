@@ -86,6 +86,7 @@ impl Default for FakeState {
                 status: "ready".to_string(),
                 readiness: HashMap::new(),
                 idle_reason: Some("no_work".to_string()),
+                login: None,
                 current_task: None,
                 isolation: Some("podman".to_string()),
                 version: Some("1.0.0".to_string()),
