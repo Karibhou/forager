@@ -23,6 +23,17 @@ pub struct HivectlClient {
 /// not hold it forever.
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long `hivectl relay start` may take. hivectl waits up to
+/// `RELAY_START_WAIT` for the relay's first status (on a first run that
+/// covers pulling the contributor image); the call gets a little longer, so
+/// hivectl reports its own outcome before it is killed. Both stay under the
+/// 120 s a window waits for Start (`START_REPLY_TIMEOUT` in
+/// service/client.rs).
+const RELAY_START_TIMEOUT: Duration = Duration::from_secs(110);
+
+/// The `--wait` Forager passes to `hivectl relay start`.
+const RELAY_START_WAIT: &str = "100s";
+
 /// How long `hivectl relay pause` may take. The contract targets the
 /// agent's activity stopped within ten seconds
 /// (docs/hive-changes/hivectl-relay-control.md), so a pause that takes
@@ -405,15 +416,20 @@ impl Hive for HivectlClient {
         // work itself once quota left falls to the reserve. Until hivectl
         // prints its `hive.result/v1` object, exit code 0 is success and the
         // stderr text explains a refusal.
-        self.run_checked(&[
-            "relay",
-            "start",
-            profile,
-            "--quota-reserve",
-            &reserve_percent.to_string(),
-            "-o",
-            "json",
-        ])
+        self.run_checked_within(
+            RELAY_START_TIMEOUT,
+            &[
+                "relay",
+                "start",
+                profile,
+                "--quota-reserve",
+                &reserve_percent.to_string(),
+                "--wait",
+                RELAY_START_WAIT,
+                "-o",
+                "json",
+            ],
+        )
     }
 
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
@@ -1033,5 +1049,24 @@ mod tests {
             other => panic!("expected a failed pause, got {:?}", other),
         }
         assert!(started.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn a_relay_start_asks_hivectl_to_answer_within_forager_limit() {
+        let path = fake_hivectl(
+            "start-args",
+            r#"[ "$1 $2" = "relay start" ] && { echo "$*" >&2; exit 1; }
+            echo '{"schema":"hive.result/v1"}'"#,
+        );
+        let client = client_for(path);
+        match client.relay_start("bees", 20) {
+            Err(HiveError::HivectlFailed { stderr, .. }) => {
+                assert_eq!(
+                    stderr.trim(),
+                    "relay start bees --quota-reserve 20 --wait 100s -o json"
+                );
+            }
+            other => panic!("expected hivectl's arguments back, got {other:?}"),
+        }
     }
 }
