@@ -83,7 +83,7 @@ async fn read_json<T: serde::de::DeserializeOwned>(
 ) -> Option<T> {
     let output = timeout(
         Duration::from_secs(5),
-        Command::new(hivectl_program(hivectl_path))
+        Command::from(crate::host::command(hivectl_program(hivectl_path)))
             .args(args)
             .kill_on_drop(true)
             .output(),
@@ -105,6 +105,15 @@ pub enum GitHubStatus {
     StoredSignInUnverified,
 }
 
+/// `gh api user` with the token variables dropped. `env -u` does it on the
+/// host too.
+fn gh_user_command() -> std::process::Command {
+    let mut gh = crate::host::command("env");
+    gh.args(["-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh"])
+        .args(["api", "user", "--hostname", "github.com", "--jq", ".login"]);
+    gh
+}
+
 /// Mirror hivectl's contributor login until it exposes a read-only status
 /// command. A stored credential takes precedence even when it is unusable.
 pub async fn github_status() -> GitHubStatus {
@@ -114,10 +123,9 @@ pub async fn github_status() -> GitHubStatus {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from),
     );
-    let mut gh = Command::new("gh");
-    gh.args(["api", "user", "--hostname", "github.com", "--jq", ".login"])
-        .env_remove("GH_TOKEN")
-        .env_remove("GITHUB_TOKEN");
+    // `env -u` drops the tokens on the host too: inside Flatpak the host
+    // command gets the session's environment, not Forager's.
+    let gh = Command::from(gh_user_command());
     github_status_with(config_dir.as_deref(), gh, "https://api.github.com/user").await
 }
 
@@ -342,7 +350,7 @@ pub async fn sign_in_claude_with<F>(
 where
     F: Future<Output = Option<String>>,
 {
-    let mut command = Command::new(hivectl_program(hivectl_path));
+    let mut command = Command::from(crate::host::command(hivectl_program(hivectl_path)));
     command.args(["ai-login", "claude", "-o", "json"]);
     timeout(
         Duration::from_secs(600),
@@ -426,6 +434,14 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gh_user_command_drops_the_token_variables() {
+        let command = super::gh_user_command();
+        let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
+        let tail = ["-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh", "api", "user"];
+        assert!(args.windows(tail.len()).any(|w| w == tail), "{args:?}");
+    }
+
     use super::*;
     use std::future::ready;
 

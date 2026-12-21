@@ -7,7 +7,7 @@ use crate::hive::{
 use crate::version::version_at_least;
 use serde_json::Value;
 use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -84,6 +84,14 @@ struct RunOutput {
     stderr: String,
 }
 
+/// Whether a failed call means hivectl is missing on the host. Inside Flatpak
+/// the spawned program is `flatpak-spawn`, which always starts, so a missing
+/// host program shows as a failed exit with this message on stderr rather
+/// than as a spawn error.
+fn host_program_missing(in_flatpak: bool, stderr: &str) -> bool {
+    in_flatpak && stderr.contains("No such file or directory")
+}
+
 /// Why a hivectl call produced no output.
 enum RunError {
     /// The program could not be started.
@@ -101,7 +109,7 @@ enum RunError {
 /// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
-    let mut child = Command::new(program)
+    let mut child = crate::host::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -280,6 +288,13 @@ impl HivectlClient {
         }
 
         if !output.status.success() {
+            if host_program_missing(crate::host::in_flatpak(), &output.stderr) {
+                return Err(HiveError::HivectlNotFound(format!(
+                    "{}: {}",
+                    self.hivectl_path,
+                    output.stderr.trim()
+                )));
+            }
             return Err(HiveError::HivectlFailed {
                 command: command(),
                 code: output.status.code().unwrap_or(-1),
@@ -463,7 +478,7 @@ impl Hive for HivectlClient {
     }
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
-        auth::store_github_sign_in(Command::new(&self.hivectl_path), token)
+        auth::store_github_sign_in(crate::host::command(&self.hivectl_path), token)
     }
 }
 
@@ -714,6 +729,14 @@ mod tests {
     }
 
     #[test]
+    fn missing_host_program_is_detected_only_inside_flatpak() {
+        let stderr = "Failed to execute child process \"hivectl\" (No such file or directory)";
+        assert!(host_program_missing(true, stderr));
+        assert!(!host_program_missing(false, stderr));
+        assert!(!host_program_missing(true, "boom"));
+    }
+
+    #[test]
     fn version_comparison() {
         assert!(version_at_least("0.1.0", "0.1.0"));
         assert!(version_at_least("0.2.0", "0.1.0"));
@@ -795,7 +818,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            match Command::new(&path).arg("--probe").status() {
+            match std::process::Command::new(&path).arg("--probe").status() {
                 Ok(_) => break,
                 Err(e)
                     if e.kind() == std::io::ErrorKind::ExecutableFileBusy
