@@ -598,6 +598,11 @@ impl ServiceStateMachine {
         if !self.relay.as_ref().is_some_and(Relay::is_paused) {
             return;
         }
+        // A paused relay that holds no task has nothing to hand back: it
+        // stays paused, taking no new work, until Resume.
+        if self.state.task.is_none() {
+            return;
+        }
         if !relay::hand_back_due(paused_at, self.state.hold_deadline, (self.clock)()) {
             return;
         }
@@ -669,8 +674,21 @@ impl ServiceStateMachine {
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
-        if self.state.mode != Mode::Working {
-            return Ok(());
+        match self.state.mode {
+            Mode::Working => {}
+            // A relay that waits for work, or needs attention, is paused
+            // too, so that it takes no new work.
+            Mode::Idle | Mode::NeedsAttention if self.relay.is_some() => {}
+            // "No new tasks" lets the running task finish, and a pause
+            // would freeze it: the contributor turns the box off first.
+            Mode::Draining => {
+                self.outbox.push(Event::Error {
+                    code: "PAUSE_WHILE_NO_NEW_TASKS".to_string(),
+                    text: "Turn off \"No new tasks\" before pausing".to_string(),
+                });
+                return Ok(());
+            }
+            _ => return Ok(()),
         }
 
         // A relay Forager supervises is paused through hivectl — the call
@@ -2707,5 +2725,99 @@ mod tests {
             "Resume was ignored while the status could not be read: the task is still frozen"
         );
         assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn pause_on_an_idle_relay_pauses_it() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        // The relay waits for a task from the hive.
+        assert_eq!(sm.state.mode, Mode::Idle);
+
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(
+            fake.is_relay_paused(),
+            "Pause was ignored: the idle relay can still take a task"
+        );
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
+
+        // Resume lets the relay take work again.
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+
+        // A relay that needs attention (here: an expired login) is paused
+        // the same way.
+        let mut status = fake.get_relay_status();
+        status.status = "held".to_string();
+        status.idle_reason = Some("login_expired".to_string());
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(fake.is_relay_paused());
+        assert_eq!(sm.state.mode, Mode::Paused);
+    }
+
+    #[tokio::test]
+    async fn pause_while_no_new_tasks_is_refused_out_loud() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+        let before = sm.state.clone();
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let refusal = Event::Error {
+            code: "PAUSE_WHILE_NO_NEW_TASKS".to_string(),
+            text: "Turn off \"No new tasks\" before pausing".to_string(),
+        };
+        assert_eq!(
+            events,
+            vec![refusal],
+            "Pause while \"No new tasks\" is on must be refused with an error"
+        );
+        // Nothing changed: the task still runs and no new one is taken.
+        assert_eq!(sm.state, before);
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "draining");
+    }
+
+    #[tokio::test]
+    async fn an_idle_relay_paused_for_a_long_time_is_not_handed_back_or_stopped() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (clock, now) = manual_clock();
+        let mut sm = consenting_machine(fake.clone()).await.with_clock(clock);
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(
+            fake.is_relay_paused(),
+            "Pause was ignored: there is no paused idle relay to check"
+        );
+
+        // Past the 25 minutes after which a paused task is handed back:
+        // this relay holds no task, so there is nothing to hand back.
+        advance(&now, 26);
+        let events = sm.poll_relay().await;
+        assert!(
+            hand_back_notices(&events).is_empty(),
+            "a hand-back was announced for a relay that held no task"
+        );
+        assert_eq!(
+            fake.get_relay_status().status,
+            "paused",
+            "the paused idle relay was stopped"
+        );
+        assert_eq!(sm.state.mode, Mode::Paused);
+
+        // Resume still works afterwards.
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
     }
 }
