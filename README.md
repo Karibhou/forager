@@ -197,6 +197,8 @@ for it.
 
 ## More documentation
 
+- [Architecture](docs/architecture.md): the window and background-service
+  split, its Unix-socket protocol, reason codes and state machine.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
   and publish tagged releases.
 - [Forager on Flathub](docs/flathub.md): the from-source Flathub manifest,
