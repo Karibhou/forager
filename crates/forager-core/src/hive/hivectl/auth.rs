@@ -1,5 +1,6 @@
 //! Contributor sign-in commands. Child output is never included in errors,
-//! except the fixed `error` summary hivectl's `ai-login` stream ends with.
+//! except the fixed `error` summary hivectl's `ai-login` stream ends with
+//! and what hivectl prints on stderr when it refuses a GitHub sign-in.
 
 use crate::hive::HiveError;
 use reqwest::Url;
@@ -280,13 +281,26 @@ pub(super) fn store_github_sign_in(
         .args(["contribute", "github-sign-in", "--stdin", "-o", "json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| failed())?;
+        .map_err(|e| HiveError::Other(format!("hivectl could not save the GitHub sign-in: {e}")))?;
     let written = child.stdin.take().unwrap().write_all(token.as_bytes());
     let output = child.wait_with_output().map_err(|_| failed())?;
+    if !output.status.success() {
+        // hivectl says on stderr why it refused. It never prints the token;
+        // text that carries one anyway is not passed on.
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if (!token.is_empty() && stderr.contains(token)) || super::contains_token(&stderr) {
+            return Err(HiveError::TokenLeaked);
+        }
+        return Err(HiveError::HivectlFailed {
+            command: "hivectl contribute github-sign-in --stdin".into(),
+            code: output.status.code().unwrap_or(-1),
+            stderr,
+        });
+    }
     let accepted = serde_json::from_slice::<Outcome>(&output.stdout).is_ok_and(|result| result.ok);
-    if written.is_ok() && output.status.success() && accepted {
+    if written.is_ok() && accepted {
         Ok(())
     } else {
         Err(failed())
@@ -505,6 +519,33 @@ mod tests {
             error.to_string(),
             "other: hivectl could not save the GitHub sign-in."
         );
+    }
+
+    /// hivectl says on stderr why it refused a sign-in. The contributor is
+    /// shown that, and never the token.
+    #[test]
+    fn a_refused_github_handoff_reports_what_hivectl_said() {
+        let mut command = std::process::Command::new("sh");
+        command.args([
+            "-c",
+            "cat >/dev/null; echo 'Error: the GitHub token for octocat is missing the scope(s) read:org' >&2; exit 1",
+        ]);
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert!(
+            error.to_string().contains("missing the scope(s) read:org"),
+            "the cause hivectl printed is missing from the error: {error}"
+        );
+
+        // A refusal that echoes the token back is reported without it.
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "cat >&2; exit 1"]);
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert_eq!(error.to_string(), "token leaked in command line or output");
+
+        // A hivectl that cannot be started says why.
+        let command = std::process::Command::new("/nonexistent/forager-test/hivectl");
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert!(error.to_string().contains("os error 2"), "{error}");
     }
 
     #[test]
