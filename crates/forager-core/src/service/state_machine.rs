@@ -480,6 +480,17 @@ impl ServiceStateMachine {
                 let quit_done = self.quitting && observation.task.is_none();
                 self.poll_failures = 0;
                 self.apply_observation(observation);
+                // A mode the contributor chose was kept while the status
+                // could not be read (see `status_unreadable`), and
+                // `apply_observation` leaves its reason alone: put back the
+                // reason that mode had.
+                if self.state.reason == Some(Reason::relay_status_unreadable()) {
+                    self.state.reason = match self.state.mode {
+                        Mode::Paused => Some(Reason::paused()),
+                        Mode::Draining => Some(Reason::no_work()),
+                        _ => None,
+                    };
+                }
                 if quit_done {
                     self.finish_quit(relay, stop_client).await;
                 } else {
@@ -534,11 +545,18 @@ impl ServiceStateMachine {
     /// they have lasted long enough that the shown state cannot be trusted,
     /// the service asks for attention instead of leaving an unverified
     /// "working" on the tray. The first successful poll clears the count and
-    /// the normal display resumes.
+    /// the normal display resumes. A pause, a "no new tasks" or a quit the
+    /// contributor chose keeps its mode, so Resume and the "no new tasks"
+    /// box still act on it; only the reason says the status is unreadable.
     fn status_unreadable(&mut self) {
         self.poll_failures = self.poll_failures.saturating_add(1);
         if self.poll_failures >= POLL_FAILURES_BEFORE_ATTENTION {
-            self.state.mode = Mode::NeedsAttention;
+            let chosen = self.state.mode == Mode::Paused
+                || self.before_no_new_tasks.is_some()
+                || self.quitting;
+            if !chosen {
+                self.state.mode = Mode::NeedsAttention;
+            }
             self.state.reason = Some(Reason::relay_status_unreadable());
         }
     }
@@ -2480,5 +2498,75 @@ mod tests {
         assert_eq!(sm.state.mode, Mode::Working);
         // While the relay was still drained, the window kept showing it.
         assert_eq!(shown_after_the_failure, Mode::Draining);
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_is_shown_again_once_the_status_can_be_read() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+
+        // The status cannot be read for about a minute: the window says so.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        let shown_during_the_outage = sm.state.mode;
+
+        // The status can be read again: "No new tasks" is shown as before.
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(
+            sm.state.mode,
+            Mode::Draining,
+            "\"No new tasks\" is not shown again after the status could be read"
+        );
+        assert_eq!(sm.state.reason, Some(Reason::no_work()));
+        // The box stayed ticked while the status could not be read.
+        assert_eq!(shown_during_the_outage, Mode::Draining);
+    }
+
+    #[tokio::test]
+    async fn a_paused_task_can_be_resumed_while_the_status_cannot_be_read() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, _now) = paused_machine(fake.clone()).await;
+
+        // The status cannot be read for about a minute, then it can again:
+        // the pause is shown as before.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
+
+        // It cannot be read again. Resume still continues the frozen task.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(
+            !fake.is_relay_paused(),
+            "Resume was ignored while the status could not be read: the task is still frozen"
+        );
+        assert_eq!(sm.state.mode, Mode::Working);
     }
 }
