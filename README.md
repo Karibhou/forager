@@ -201,6 +201,7 @@ for it.
 - [Permissions](docs/permissions.md): what Forager requests beyond the
   standard app sandbox, and why.
 - [Hive change proposals](docs/hive-changes/README.md): the changes Forager
-  needs in hive, and what it does until each lands.
+  asked of hive — every one has landed — the contracts it codes against, and
+  the fallback each replaced.
 - [Code of Conduct](CODE_OF_CONDUCT.md): the standards of behavior for
   everyone taking part in Forager, and where to report problems privately.
