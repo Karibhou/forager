@@ -200,10 +200,14 @@ impl Shared {
         }
     }
 
-    /// Show that Forager `version` is published.
-    pub async fn set_update_available(&self, version: String) {
+    /// Record how a check for a newer Forager release went, and publish
+    /// what changed.
+    pub async fn record_update_check(
+        &self,
+        checked: Result<Option<String>, crate::hive::HiveError>,
+    ) {
         let mut sm = self.state_machine.lock().await;
-        let events = sm.set_update_available(version).await;
+        let events = sm.record_update_check(checked).await;
         if !events.is_empty() {
             self.publish(&sm, events);
         }
@@ -252,6 +256,19 @@ const RELAY_POLL_INTERVAL: Duration = Duration::from_secs(15);
 /// How often the service looks for a newer Forager release.
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How soon the service looks again after a check that failed.
+const UPDATE_CHECK_RETRY: Duration = Duration::from_secs(60 * 60);
+
+/// How long to wait before looking for a newer Forager release again, after
+/// a check that failed (`failed`) or one that got an answer.
+fn next_update_check(failed: bool) -> Duration {
+    if failed {
+        UPDATE_CHECK_RETRY
+    } else {
+        UPDATE_CHECK_INTERVAL
+    }
+}
+
 /// Run `tick` every `period`, from now, until the service shuts down.
 fn every<F, Fut>(period: Duration, mut shutdown: broadcast::Receiver<()>, mut tick: F)
 where
@@ -280,7 +297,8 @@ pub struct ForagerService {
 
 impl ForagerService {
     /// Start the background service on the default socket, and look for a
-    /// newer Forager release and a withdrawn running one now and daily.
+    /// newer Forager release and a withdrawn running one now and daily, or
+    /// again in an hour after a check that failed.
     pub async fn new() -> Result<Self> {
         let service = Self::start_with(
             SocketConfig::new(AuthToken::new())?,
@@ -288,25 +306,32 @@ impl ForagerService {
         )
         .await?;
         let shared = service.shared.clone();
-        every(
-            UPDATE_CHECK_INTERVAL,
-            service.shutdown_tx.subscribe(),
-            move || {
-                let shared = shared.clone();
-                async move {
-                    match super::update_check::check().await {
-                        Ok(Some(version)) => shared.set_update_available(version).await,
-                        Ok(None) => {}
-                        Err(e) => warn!("Cannot check for a newer Forager release: {}", e),
-                    }
-                    match super::update_check::check_known_bad().await {
-                        Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
-                        Ok(None) => {}
-                        Err(e) => warn!("Cannot check for withdrawn Forager releases: {}", e),
-                    }
+        let mut shutdown = service.shutdown_tx.subscribe();
+        tokio::spawn(async move {
+            loop {
+                // The shutdown signal ends the task while a check is in
+                // flight as well as between checks. Any answer from
+                // `recv`, an error included, ends it, as in `every`.
+                let checked = tokio::select! {
+                    _ = shutdown.recv() => break,
+                    checked = super::update_check::check() => checked,
+                };
+                if let Err(e) = &checked {
+                    warn!("Cannot check for a newer Forager release: {}", e);
                 }
-            },
-        );
+                let wait = next_update_check(checked.is_err());
+                shared.record_update_check(checked).await;
+                match super::update_check::check_known_bad().await {
+                    Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
+                    Ok(None) => {}
+                    Err(e) => warn!("Cannot check for withdrawn Forager releases: {}", e),
+                }
+                tokio::select! {
+                    _ = shutdown.recv() => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            }
+        });
         Ok(service)
     }
 
@@ -487,6 +512,23 @@ mod tests {
         };
         let svc_cmd: ServiceCommand = cmd.into();
         assert!(matches!(svc_cmd, ServiceCommand::Hello { version: 1, .. }));
+    }
+
+    #[test]
+    fn a_failed_update_check_is_tried_again_in_an_hour() {
+        // A check that got an answer is repeated daily.
+        assert_eq!(
+            next_update_check(false),
+            Duration::from_secs(24 * 60 * 60)
+        );
+        // A check that failed is tried again much sooner, so a network that
+        // is down at startup does not leave the contributor uninformed for a
+        // day, and failed checks add up within one run of the service.
+        assert_eq!(
+            next_update_check(true),
+            Duration::from_secs(60 * 60),
+            "a failed update check must be tried again in an hour"
+        );
     }
 
     async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {

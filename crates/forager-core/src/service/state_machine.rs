@@ -28,6 +28,13 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 /// about a minute of the display being unverifiable.
 const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
 
+/// How many checks for a newer Forager release in a row may fail before the
+/// state says that updates cannot be checked. One failed check is common (no
+/// network at startup). A failed check is tried again in an hour, so three
+/// in a row is about two hours without an answer: by then the contributor
+/// would not hear of a newer release.
+const UPDATE_CHECK_FAILURES_BEFORE_SHOWN: u32 = 3;
+
 /// A relay taken out of the state machine to be polled.
 pub struct PollPlan {
     client: Arc<dyn Hive>,
@@ -127,6 +134,9 @@ pub struct ServiceStateMachine {
     /// How many relay polls in a row could not read the status. Reset by the
     /// first successful poll.
     poll_failures: u32,
+    /// How many checks for a newer Forager release in a row have failed.
+    /// Reset by the first check that gets an answer.
+    update_check_failures: u32,
 }
 
 impl ServiceStateMachine {
@@ -150,6 +160,7 @@ impl ServiceStateMachine {
             clock: Arc::new(Instant::now),
             relay_starting: false,
             poll_failures: 0,
+            update_check_failures: 0,
         }
     }
 
@@ -228,6 +239,7 @@ impl ServiceStateMachine {
             update_available: None,
             known_bad: None,
             relay_role: None,
+            update_check_failing: false,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -693,12 +705,7 @@ impl ServiceStateMachine {
     /// Record that a newer Forager release is published. Returns the events
     /// to publish.
     pub async fn set_update_available(&mut self, version: String) -> Vec<Event> {
-        self.outbox.clear();
-        if self.state.update_available.as_deref() != Some(version.as_str()) {
-            self.state.update_available = Some(version);
-            self.broadcast_state().await;
-        }
-        std::mem::take(&mut self.outbox)
+        self.record_update_check(Ok(Some(version))).await
     }
 
     /// Record that the running Forager version was withdrawn as faulty,
@@ -707,6 +714,40 @@ impl ServiceStateMachine {
         self.outbox.clear();
         if self.state.known_bad.as_ref() != Some(&known_bad) {
             self.state.known_bad = Some(known_bad);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record how a check for a newer Forager release went: the newer
+    /// version, if there is one, or the error when the check itself failed.
+    /// A few failed checks in a row are shown in the state, so the window
+    /// can say that updates cannot be checked; the first check that gets an
+    /// answer clears that. Returns the events to publish.
+    pub async fn record_update_check(
+        &mut self,
+        checked: Result<Option<String>, HiveError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        let before = self.state.clone();
+        match checked {
+            Ok(newer) => {
+                self.update_check_failures = 0;
+                self.state.update_check_failing = false;
+                if newer.is_some() {
+                    self.state.update_available = newer;
+                }
+            }
+            // A failed check says nothing about releases: one already shown
+            // stays shown.
+            Err(_) => {
+                self.update_check_failures = self.update_check_failures.saturating_add(1);
+                if self.update_check_failures >= UPDATE_CHECK_FAILURES_BEFORE_SHOWN {
+                    self.state.update_check_failing = true;
+                }
+            }
+        }
+        if self.state != before {
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
@@ -2197,6 +2238,103 @@ mod tests {
         assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
         assert_eq!(events.len(), 1);
         assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
+    }
+
+    /// An update check that could not reach GitHub.
+    fn failed_update_check() -> Result<Option<String>, HiveError> {
+        Err(HiveError::HttpFailed("error sending request".into()))
+    }
+
+    #[tokio::test]
+    async fn update_checks_that_keep_failing_are_shown_once() {
+        let mut sm = ready_machine();
+
+        // One or two failed checks say nothing: the next one may get through.
+        for _ in 0..2 {
+            let events = sm.record_update_check(failed_update_check()).await;
+            assert!(events.is_empty(), "{events:?}");
+            assert!(!sm.state.update_check_failing);
+        }
+
+        // The third in a row is published: nothing is known about newer
+        // releases any more, and the window must be able to say so.
+        let events = sm.record_update_check(failed_update_check()).await;
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+        // Nothing is guessed about a newer release.
+        assert_eq!(sm.state.update_available, None);
+
+        // Further failures change nothing, so nothing is published again.
+        let events = sm.record_update_check(failed_update_check()).await;
+        assert!(events.is_empty(), "{events:?}");
+        assert!(sm.state.update_check_failing);
+    }
+
+    #[tokio::test]
+    async fn a_successful_update_check_clears_the_failing_state() {
+        let mut sm = ready_machine();
+        for _ in 0..3 {
+            sm.record_update_check(failed_update_check()).await;
+        }
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+
+        // A check that gets through, with nothing newer published, clears it.
+        let events = sm.record_update_check(Ok(None)).await;
+        assert!(!sm.state.update_check_failing);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+
+        // The count restarted: two more failures are not enough to show it.
+        for _ in 0..2 {
+            let events = sm.record_update_check(failed_update_check()).await;
+            assert!(events.is_empty(), "{events:?}");
+        }
+        assert!(!sm.state.update_check_failing);
+        sm.record_update_check(failed_update_check()).await;
+        assert!(sm.state.update_check_failing);
+    }
+
+    #[tokio::test]
+    async fn update_checks_that_only_sometimes_fail_are_not_shown() {
+        let mut sm = ready_machine();
+        // Each check that gets through resets the count.
+        for _ in 0..4 {
+            for _ in 0..2 {
+                sm.record_update_check(failed_update_check()).await;
+            }
+            let events = sm.record_update_check(Ok(None)).await;
+            assert!(events.is_empty(), "{events:?}");
+            assert!(!sm.state.update_check_failing);
+        }
+    }
+
+    #[tokio::test]
+    async fn failing_update_checks_keep_a_release_already_shown() {
+        let mut sm = ready_machine();
+        sm.record_update_check(Ok(Some("0.2.0".into()))).await;
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        // A release already seen is still published when later checks fail.
+        for _ in 0..3 {
+            sm.record_update_check(failed_update_check()).await;
+        }
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        // A check that gets through and finds a newer release shows the
+        // release and clears the failing state in one published state.
+        let events = sm.record_update_check(Ok(Some("0.3.0".into()))).await;
+        assert!(!sm.state.update_check_failing);
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.3.0"));
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
     }
 
     #[tokio::test]
