@@ -182,7 +182,22 @@ impl ServiceStateMachine {
                 }
                 Settings::new()
             }),
-            Err(_) => Settings::new(),
+            // Only a missing file means there are no settings yet.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::new(),
+            Err(e) => {
+                // Kept aside, so the next save does not destroy what is left.
+                let kept = crate::settings::with_suffix(&path, ".unreadable");
+                warn!(
+                    "Ignoring unreadable settings {}: {}; kept as {}",
+                    path.display(),
+                    e,
+                    kept.display()
+                );
+                if let Err(e) = std::fs::rename(&path, &kept) {
+                    warn!("Cannot keep the unreadable settings: {}", e);
+                }
+                Settings::new()
+            }
         };
         self.settings_file = Some(path);
         self
@@ -2964,6 +2979,26 @@ mod tests {
             "Resume was ignored while the status could not be read: the task is still frozen"
         );
         assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn a_settings_file_that_cannot_be_read_as_text_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // Not valid UTF-8, the usual look of a damaged file: reading it as
+        // text fails before any JSON is parsed.
+        let broken: &[u8] = b"\xff\xfe{\"quota_reserve_percent\": 50}";
+        std::fs::write(&path, broken).unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        assert_eq!(sm.settings.quota_reserve_percent, 20);
+        let kept = dir.path().join("settings.json.unreadable");
+        assert!(
+            kept.exists(),
+            "a settings file that could not be read was not kept aside"
+        );
+        assert_eq!(std::fs::read(&kept).unwrap(), broken);
+        assert!(!path.exists(), "the unreadable file is still in place");
     }
 
     #[tokio::test]
