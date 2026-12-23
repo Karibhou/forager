@@ -125,6 +125,21 @@ export function markJoined(hives: HubHive[], joined: JoinedHive[], hub: string):
   });
 }
 
+// For each hub hive, whether it is the hive the service has chosen
+// (`state.hive`). The chosen hive carries its hivectl profile's name and
+// address, so a listing is matched to it the way markJoined matches a
+// listing to a profile: by address, whatever the profile is named.
+export function chosenHives(
+  hives: HubHive[],
+  chosen: { hub_url: string; hive_name: string } | null,
+  hub: string,
+): boolean[] {
+  if (chosen === null) return hives.map(() => false);
+  const profile = { name: chosen.hive_name, hub: chosen.hub_url, active: false, disabled: false };
+  const unmarked = hives.map((hive) => ({ ...hive, joined: false }));
+  return markJoined(unmarked, [profile], hub).map((hive) => hive.joined);
+}
+
 export function rulesSummary(check: RulesCheck): string {
   const listed = check.accepted_models.join(", ");
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
