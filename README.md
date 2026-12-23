@@ -383,6 +383,10 @@ without a relay; Start on the "Choose a hive" screen begins again. Closing
 the window is not a way to stop: the background service and the relay keep
 working without it.
 
+After a quit the page says "Not contributing; the relay is stopped" and how
+to start again. Pause, "No new tasks" and "Quit Forager" are unavailable
+until a relay runs again.
+
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the

@@ -11,7 +11,9 @@ export interface RelayState {
   mode: "Working" | "Paused" | "Draining" | "Idle" | "NeedsAttention";
   reason: Reason | null;
   // `role` is the agent role the running relay asked its hive for, if any.
-  relay: { isolation: string; role?: string | null } | null;
+  // `status` is the relay's status as the service names it: "stopped" once
+  // the relay has stopped.
+  relay: { isolation: string; role?: string | null; status?: unknown } | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
   update_available?: string | null;
@@ -83,6 +85,25 @@ export function failureText(error: unknown, state: RelayState | null): string | 
   return text;
 }
 
+/// Whether the relay in `state` has stopped: after a quit, after another
+/// hive was chosen, after a paused task was handed back, or when it ended
+/// by itself. A stopped relay takes no work until Start runs one again.
+export function relayStopped(state: RelayState): boolean {
+  return state.relay?.status === "stopped";
+}
+
+/// What the window says in place of the NoWork sentence while the relay is
+/// stopped, or null in any other state. The service keeps the NoWork reason
+/// after a quit, and after another hive is chosen, and a stopped relay is
+/// not waiting for work. The same words as `surface` in forager-core's
+/// `status` module, which puts them on the status icon.
+export function stoppedText(state: RelayState): string | null {
+  const noWork = state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
+  return state.mode === "Idle" && noWork && relayStopped(state)
+    ? "Not contributing; the relay is stopped"
+    : null;
+}
+
 /// What the window says about the relay's agent role, or null when no role
 /// is set and none was asked for. A running relay keeps the role it started
 /// with, so a role chosen since then is named as the next start's.
@@ -107,7 +128,10 @@ export function relayStatusLines(state: RelayState): string[] {
   // why nothing new starts, so the Simple View's Draining line is shown.
   const noNewTasks =
     state.mode === "Draining" && (!state.reason || Object.keys(state.reason)[0] === "NoWork");
+  // This line is on the Choose a hive page, where Start is.
+  const stopped = stoppedText(state);
   if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
+  else if (stopped !== null) lines.push(`${stopped}. To contribute again, choose Start.`);
   else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);

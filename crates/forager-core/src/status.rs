@@ -72,6 +72,10 @@ pub struct StatusSurface {
 pub fn surface(state: &ForagerState) -> StatusSurface {
     let kind = StatusKind::of(state.mode, state.task.is_some());
     let label = mode_label(state.mode);
+    let relay_stopped = state
+        .relay
+        .as_ref()
+        .is_some_and(|relay| relay.status == crate::state::RelayStatus::Stopped);
     let detail = match (&state.task, &state.reason) {
         (Some(task), _) if kind == StatusKind::Working => {
             Some(format!("{} {}", task.repository, task.issue_or_pr))
@@ -79,6 +83,13 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         // The service gives every Draining state the NoWork reason. That is
         // not why nothing new starts, so the label stands alone.
         (_, Some(Reason::NoWork { .. })) if state.mode == Mode::Draining => None,
+        // The service keeps the NoWork reason after a quit, and after
+        // another hive is chosen. A stopped relay is not waiting for work.
+        // The window uses the same words (`stoppedText` in
+        // `ui/relay-status.ts`).
+        (_, Some(Reason::NoWork { .. })) if state.mode == Mode::Idle && relay_stopped => {
+            Some("Not contributing; the relay is stopped".to_string())
+        }
         (_, Some(reason)) => Some(reason.text().to_string()),
         _ => None,
     };

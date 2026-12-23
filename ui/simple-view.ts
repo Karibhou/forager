@@ -8,6 +8,7 @@ import {
   fields,
   modeLabel,
   pauseControl,
+  relayRunning,
   statusKind,
   whyLine,
   windowTitle,
@@ -73,14 +74,24 @@ function render(): void {
 
   const pause = pauseControl(state);
   const button = byId<HTMLButtonElement>("btn-pause");
+  // Read before anything is disabled: a disabled control does not keep the
+  // keyboard focus.
+  const focused = document.activeElement;
   button.textContent = pause.label;
   button.disabled = pause.disabled;
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
-  checkbox.disabled = state.mode === "Paused";
+  // Without a running relay there is nothing to finish and nothing to quit.
+  checkbox.disabled = state.mode === "Paused" || !relayRunning(state);
   checkbox.checked = state.mode === "Draining";
 
-  byId<HTMLButtonElement>("btn-quit").disabled = false;
+  const quit = byId<HTMLButtonElement>("btn-quit");
+  quit.disabled = !relayRunning(state);
+  // The relay stopped while one of these three controls had the keyboard
+  // focus. The focus goes to the "Choose a hive" link, the way to Start,
+  // instead of being lost. While a relay runs the focus is never moved.
+  if (!relayRunning(state) && (focused === button || focused === checkbox || focused === quit))
+    document.querySelector<HTMLAnchorElement>('a[href="choose-hive.html"]')?.focus();
   renderQuit();
 
   const action = byId<HTMLAnchorElement>("attention-action");
