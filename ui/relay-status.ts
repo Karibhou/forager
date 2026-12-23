@@ -75,10 +75,10 @@ export function reasonText(reason: Reason): string {
 }
 
 /// What a page says about a command that failed with `error`: the error's
-/// words without the service's code in brackets at the end. Null when the
+/// words, which `invoke` passes on without the service's code. Null when the
 /// reason in `state` already says them, so the failure is not told twice.
 export function failureText(error: unknown, state: RelayState | null): string | null {
-  const text = String(error).replace(/ \([A-Za-z_]+\)$/, "");
+  const text = String(error);
   if (state?.reason && reasonText(state.reason).startsWith(`${text}.`)) return null;
   return text;
 }
