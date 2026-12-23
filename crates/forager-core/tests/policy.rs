@@ -535,6 +535,36 @@ fn an_expired_github_login_is_named_as_github() {
 }
 
 #[test]
+fn a_relay_that_stopped_by_itself_says_so_and_is_not_called_a_missing_runtime() {
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, _) = start(&fake).unwrap();
+
+    // What `hivectl relay status <name> -o json` prints once the relay's
+    // container is gone: state `stopped` and no `isolation`, which hivectl
+    // fills in for a live relay only.
+    fake.set_relay_status(parse_relay_status(&serde_json::json!({
+        "schema": "hive.relay.status/v1",
+        "name": "test-hive",
+        "hive": "https://hub.example/test-hive",
+        "state": "stopped",
+        "task": null
+    })));
+
+    match relay.poll(&fake).unwrap() {
+        Poll::Stopped {
+            reason,
+            relay_stopped,
+        } => {
+            assert_eq!(reason.code(), "RELAY_STOPPED", "{reason:?}");
+            assert_eq!(reason.text(), "The relay stopped");
+            assert_eq!(reason.action(), Some("Click Start to run it again"));
+            assert!(relay_stopped, "a relay that ended is shown as stopped");
+        }
+        Poll::Running(seen) => panic!("a stopped relay was reported as running: {seen:?}"),
+    }
+}
+
+#[test]
 fn the_reasons_hivectl_prints_are_shown_in_the_window() {
     // The reason the window shows for the status object `hivectl relay
     // status <name> -o json` prints for a running relay in `state` with

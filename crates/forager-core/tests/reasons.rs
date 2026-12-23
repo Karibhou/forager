@@ -30,6 +30,7 @@ fn every_idle_cause_has_reason_code() {
         Reason::role_refused("reviewer", RoleRefusal::UnknownRole),
         Reason::update_available(),
         Reason::relay_status_unreadable(),
+        Reason::relay_stopped(),
         Reason::relay_supervision_crashed(),
     ];
 
@@ -65,6 +66,7 @@ fn reason_codes_are_stable() {
         (Reason::role_refused("reviewer", RoleRefusal::NoGrant), "ROLE_REFUSED"),
         (Reason::update_available(), "UPDATE_AVAILABLE"),
         (Reason::relay_status_unreadable(), "RELAY_STATUS_UNREADABLE"),
+        (Reason::relay_stopped(), "RELAY_STOPPED"),
         (Reason::relay_supervision_crashed(), "RELAY_SUPERVISION_CRASHED"),
     ];
 

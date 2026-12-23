@@ -37,6 +37,8 @@ pub enum Reason {
     /// The relay's status could not be read for a while, so what the window
     /// shows may be stale.
     RelayStatusUnreadable { action: String },
+    /// The relay is no longer running although Forager did not stop it.
+    RelayStopped { action: String },
     /// Forager's own check on the relay crashed, so what the window shows
     /// may be stale. The relay stays supervised; the display recovers once a
     /// check succeeds again.
@@ -92,6 +94,7 @@ impl Reason {
             Reason::SetupIncomplete { .. } => "SETUP_INCOMPLETE",
             Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
             Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
+            Reason::RelayStopped { .. } => "RELAY_STOPPED",
             Reason::RelaySupervisionCrashed { .. } => "RELAY_SUPERVISION_CRASHED",
             Reason::RelayStartFailed { .. } => "RELAY_START_FAILED",
             Reason::RoleRefused { .. } => "ROLE_REFUSED",
@@ -130,6 +133,7 @@ impl Reason {
             Reason::RelayStatusUnreadable { .. } => {
                 "Cannot read the relay's status; the display may be stale"
             }
+            Reason::RelayStopped { .. } => "The relay stopped",
             Reason::RelaySupervisionCrashed { .. } => {
                 "Checking the relay crashed; the display may be stale"
             }
@@ -156,6 +160,7 @@ impl Reason {
             Reason::SetupIncomplete { action } => Some(action),
             Reason::HiveUnreachable { action } => Some(action),
             Reason::RelayStatusUnreadable { action } => Some(action),
+            Reason::RelayStopped { action } => Some(action),
             Reason::RelaySupervisionCrashed { action } => Some(action),
             Reason::RelayStartFailed { action } => Some(action),
             Reason::RoleRefused { action, .. } => Some(action),
@@ -275,6 +280,13 @@ impl Reason {
     pub fn relay_status_unreadable() -> Self {
         Reason::RelayStatusUnreadable {
             action: "Check that hivectl and the hive are reachable; the display recovers once the status can be read".to_string(),
+        }
+    }
+
+    /// Create a RelayStopped reason with default action.
+    pub fn relay_stopped() -> Self {
+        Reason::RelayStopped {
+            action: "Click Start to run it again".to_string(),
         }
     }
 

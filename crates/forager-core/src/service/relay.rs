@@ -343,14 +343,22 @@ impl Relay {
     /// Read the relay's status and act on it: hold new work while the quota
     /// allows none (stopping the relay when it cannot be held), release
     /// Forager's own hold once it does (a contributor's drain, recorded by
-    /// [`Relay::hold`], always stays), and stop a relay that left its
-    /// container.
+    /// [`Relay::hold`], always stays), and stop a relay that ended by itself
+    /// or left its container.
     pub fn poll(&mut self, hive: &dyn Hive) -> Result<Poll, HiveError> {
         let status = hive.relay_status(&self.profile)?;
         Ok(self.supervise(hive, status))
     }
 
     fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus) -> Poll {
+        // hivectl reports no isolation for a relay that is not running, so
+        // this comes before the isolation check: the relay ended by itself,
+        // which is not a missing container runtime. The stop is still asked
+        // for, as before: it does nothing to a relay that has ended, and it
+        // ends one that hivectl could not see for a moment.
+        if status.status == "stopped" {
+            return self.stop_for(hive, Reason::relay_stopped());
+        }
         if policy::isolation(&status).is_none() {
             return self.stop_for(hive, Reason::runtime_missing());
         }

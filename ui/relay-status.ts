@@ -35,6 +35,7 @@ const REASON_TEXT: Record<string, string> = {
   SetupIncomplete: "Setup incomplete; see checklist",
   HiveUnreachable: "Could not reach the hive",
   RelayStatusUnreadable: "Cannot read the relay's status; the display may be stale",
+  RelayStopped: "The relay stopped",
   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   RelayStartFailed: "The relay could not be started",
   RoleRefused: "The hive refused this relay's agent role",

@@ -65,6 +65,13 @@ test("a newer release is announced", () => {
   ]);
 });
 
+test("a relay that stopped by itself says so and how to run it again", () => {
+  const stopped = state(
+    '{"mode":"NeedsAttention","reason":{"RelayStopped":{"action":"Click Start to run it again"}},"relay":null}',
+  );
+  assert.deepEqual(relayStatusLines(stopped), ["The relay stopped. Click Start to run it again."]);
+});
+
 test("a withdrawn release is announced with the version to install instead", () => {
   const lines = relayStatusLines(
     state('{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"}}'),
