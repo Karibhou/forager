@@ -206,6 +206,13 @@ test("each relay is a row of one list, with its buttons beside or under its text
   expect(pause.y).toBeGreaterThanOrEqual(line.y + line.height);
 });
 
+test("the note on the hive's own relay names the pages as the sidebar does", async ({ page }) => {
+  await open(page, working, saved);
+  await expect(relayRow(page, "example-hive")).toContainText(
+    "The hive's own relay. Start it on the Hives page; pause it, or stop it with Stop contributing, on the Status page.",
+  );
+});
+
 test("the boxes of the form stand two side by side, with Model name when asked for", async ({
   page,
 }) => {
