@@ -180,8 +180,17 @@ pub struct ModelOffer {
 /// the highest effort, which meets every minimum, so the answer is about the
 /// model alone and holds whatever effort is chosen.
 pub fn offered_models(client: &dyn Hive, hive: &str) -> Result<ModelOffer, HiveError> {
-    let _ = (client, hive);
-    Ok(ModelOffer { models: Vec::new(), all_answered: true })
+    let highest = EFFORT_LEVELS[EFFORT_LEVELS.len() - 1];
+    let accepted = client.check_models(hive, DEFAULT_TOOL, &CLAUDE_MODELS, highest)?;
+    Ok(ModelOffer {
+        models: CLAUDE_MODELS
+            .iter()
+            .zip(&accepted)
+            .filter(|(_, accepted)| **accepted == Some(true))
+            .map(|(model, _)| model.to_string())
+            .collect(),
+        all_answered: accepted.iter().all(Option::is_some),
+    })
 }
 
 /// Fails with [`HiveError::ConsentRequired`] until the contributor has

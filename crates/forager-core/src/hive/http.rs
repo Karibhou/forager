@@ -14,6 +14,7 @@ fn build_client() -> Result<reqwest::Client, HiveError> {
 }
 
 /// HTTP client for hub/hive API.
+#[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
     hub_url: String,
@@ -159,8 +160,21 @@ impl HttpClient {
         effort: &str,
         limit: Duration,
     ) -> Vec<Option<bool>> {
-        let _ = (tool, effort, limit);
-        vec![None; models.len()]
+        let mut questions = tokio::task::JoinSet::new();
+        for (index, model) in models.iter().cloned().enumerate() {
+            let (client, tool, effort) = (self.clone(), tool.to_string(), effort.to_string());
+            questions.spawn(async move {
+                let answer = tokio::time::timeout(limit, client.check_model(&tool, &model, &effort)).await;
+                (index, answer)
+            });
+        }
+        let mut accepted = vec![None; models.len()];
+        while let Some(question) = questions.join_next().await {
+            if let Ok((index, Ok(Ok(admission)))) = question {
+                accepted[index] = Some(admission.allowed);
+            }
+        }
+        accepted
     }
 
     /// The hive's own API version, from its public

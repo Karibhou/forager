@@ -57,8 +57,9 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for two choices:
 
-- **Model**: the Claude model to lend. When the hive lists the models it
-  accepts, they are offered as suggestions.
+- **Model**: the Claude model to lend. The list has the Claude models this
+  hive accepts. To use one that is not in the list, choose
+  **Another model…** and type its full name, such as `claude-opus-5-6`.
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`.
 
