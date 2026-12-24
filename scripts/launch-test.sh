@@ -110,4 +110,45 @@ for _ in {1..10}; do
   [[ -z $state || $state == Z ]] && service_exited=1 && break
 done
 [[ ${service_exited:-} ]] || fail 'the background service did not exit after its shutdown signal.'
+
+# "Quit Forager": an Exit ends the service, and the window process ends with
+# it instead of starting another one. The window that is still running starts
+# the service for this itself, as above.
+service_up=
+for _ in {1..30}; do
+  sleep 1
+  kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
+  [[ -S $XDG_RUNTIME_DIR/forager/socket ]] && service_up=1 && break
+done
+[[ $service_up ]] || fail 'the service did not start again before the quit.'
+# Give the window a moment to connect to it.
+sleep 5
+reply=$(node -e '
+  const net = require("net");
+  const fs = require("fs");
+  const dir = process.env.XDG_RUNTIME_DIR + "/forager";
+  const token = fs.readFileSync(dir + "/token", "utf8").trim();
+  const sock = net.connect(dir + "/socket", () => {
+    sock.write(JSON.stringify({type: "Hello", version: Number(process.argv[1]), token}) + "\n");
+    sock.write(JSON.stringify({type: "Exit", finish_first: false}) + "\n");
+  });
+  const give_up = setTimeout(() => sock.destroy(), 10000);
+  sock.on("data", data => process.stdout.write(data.toString()));
+  sock.on("close", () => clearTimeout(give_up));
+  sock.on("error", error => process.stderr.write(String(error) + "\n"));
+' "$proto")
+[[ $reply == *'"type":"Exiting"'* ]] || fail "the service did not say that it is exiting: $reply"
+for _ in {1..15}; do
+  sleep 1
+  state=$(awk '{print $3}' "/proc/$app_pid/stat" 2>/dev/null || true)
+  [[ -z $state || $state == Z ]] && app_exited=1 && break
+done
+[[ ${app_exited:-} ]] || fail 'the window process did not exit after a quit.'
+# Longer than the window waits before it starts a lost service again.
+sleep 6
+for pid in $(pgrep -f -- "^$app" || true); do
+  state=$(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null || true)
+  [[ -z $state || $state == Z ]] || fail "a Forager process is left after a quit: $pid"
+done
+[[ ! -e $XDG_RUNTIME_DIR/forager/socket ]] || fail 'the socket is left after a quit.'
 echo 'Launch test passed.'

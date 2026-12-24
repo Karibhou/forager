@@ -7,7 +7,7 @@ use crate::core::{
     settings::hivectl_path,
     state::ForagerState,
 };
-use crate::service::{ensure_service_running, get_service_state, send_command};
+use crate::service::{ensure_service_running, get_service_state, leave, send_command};
 use crate::setup::{self, SetupView};
 use forager_core::{
     hive::{
@@ -111,6 +111,25 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn the_window_ends_only_when_the_service_does() {
+        use forager_core::service::state_machine::ServiceStateMachine;
+        use forager_core::state::AfterTask;
+
+        let ended = ServiceStateMachine::initial_state();
+        let mut waiting = ended.clone();
+        waiting.after_task = Some(AfterTask::Quit);
+        let refused = Err("The relay could not be stopped (RELAY_STOP_FAILED)".to_string());
+        let starting = Err("Try again in a moment. (START_IN_PROGRESS)".to_string());
+
+        assert_eq!(exit_step(&Ok(ended.clone()), false), ExitStep::Leave);
+        assert_eq!(exit_step(&Ok(ended), true), ExitStep::Leave);
+        assert_eq!(exit_step(&Ok(waiting), false), ExitStep::Stay);
+        assert_eq!(exit_step(&refused, false), ExitStep::Stay);
+        assert_eq!(exit_step(&refused, true), ExitStep::EndService);
+        assert_eq!(exit_step(&starting, true), ExitStep::Stay);
     }
 
     #[test]
@@ -541,6 +560,63 @@ pub async fn set_no_new_tasks(
 #[tauri::command]
 pub async fn quit(finish_first: bool, relay: Option<String>) -> Result<ForagerState, String> {
     send_command(Command::Quit { finish_first, relay }).await
+}
+
+/// Quit Forager: the service stops every relay and ends, and then this
+/// process ends too, with its windows and tray icon. With `finish_first` that
+/// waits for the running task, and the state returned says so. A refusal
+/// leaves everything running, unless the contributor quits `anyway`: then a
+/// service that cannot take the command is ended by a signal.
+#[tauri::command]
+pub async fn quit_forager(
+    app: AppHandle,
+    finish_first: bool,
+    anyway: bool,
+) -> Result<ForagerState, String> {
+    let answer = send_command(Command::Exit {
+        finish_first,
+        anyway,
+    })
+    .await;
+    match exit_step(&answer, anyway) {
+        ExitStep::Stay => {}
+        ExitStep::Leave => leave(&app).await,
+        ExitStep::EndService => {
+            if let Err(e) = forager_core::service::end_service().await {
+                tracing::warn!("Quitting without the background service: {e}");
+            }
+            leave(&app).await;
+        }
+    }
+    answer.map_err(|e| {
+        if e.ends_with("(parse_error)") {
+            "The background service is from an older Forager and cannot quit by itself.".into()
+        } else {
+            e
+        }
+    })
+}
+
+/// What this process does after the service answered an `Exit`.
+#[derive(Debug, PartialEq)]
+enum ExitStep {
+    /// Nothing: a task is finished first, or the exit was refused.
+    Stay,
+    /// The service is ending; this process ends too.
+    Leave,
+    /// The service did not take the exit; end it with a signal, then leave.
+    EndService,
+}
+
+fn exit_step(answer: &Result<ForagerState, String>, anyway: bool) -> ExitStep {
+    match answer {
+        Ok(state) if state.after_task.is_some() => ExitStep::Stay,
+        Ok(_) => ExitStep::Leave,
+        // The relay about to start would outlive the service.
+        Err(e) if e.ends_with("(START_IN_PROGRESS)") => ExitStep::Stay,
+        Err(_) if anyway => ExitStep::EndService,
+        Err(_) => ExitStep::Stay,
+    }
 }
 
 /// Take back a quit that waits for its task, so Forager takes tasks again.

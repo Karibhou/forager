@@ -106,6 +106,13 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
     // here: only the second ends the relay.
     let summary = match state.after_task {
         Some(AfterTask::Stop) => format!("{summary} (stopping when the task is done)"),
+        // The task is done, and its relay could not be stopped.
+        Some(AfterTask::Quit)
+            if state.mode == Mode::NeedsAttention && state.reason.is_none() =>
+        {
+            format!("{summary} (cannot quit: a relay did not stop)")
+        }
+        Some(AfterTask::Quit) => format!("{summary} (quitting when the task is done)"),
         None => summary,
     };
     // A relay that asked its hive for an agent role says which, so two

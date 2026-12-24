@@ -82,9 +82,18 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relay: Option<String>,
     },
-    /// Take back a `Quit` that waits for its task: every relay it drained
-    /// takes tasks again.
+    /// Take back a `Quit` or an `Exit` that waits for its task: every relay
+    /// it drained takes tasks again.
     KeepContributing,
+    /// End Forager: stop every relay, then end the service, which tells its
+    /// windows with [`Event::Exiting`]. With `finish_first` a running task is
+    /// finished before. A relay that cannot be stopped refuses the exit,
+    /// unless `anyway` is set.
+    Exit {
+        finish_first: bool,
+        #[serde(default)]
+        anyway: bool,
+    },
     /// Join a hive on a hub. `address` is the hive's own address when the
     /// hive was picked from the hub's list; an older window does not send it.
     JoinHive {
@@ -155,6 +164,9 @@ pub enum Event {
     Reply(ForagerState),
     /// Human-readable notice (e.g., task handed back).
     Notice { reason: String },
+    /// The service is ending because the contributor quit Forager. Nothing
+    /// follows it. The window ends too and must not start the service again.
+    Exiting,
     /// Terminal failure for Hello or a command, sent only to its requester.
     Error { code: String, text: String },
     /// Protocol version mismatch.

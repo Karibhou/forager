@@ -326,7 +326,12 @@ pub async fn handle_client(
             }
             received = events.recv() => {
                 match received {
-                    Ok(event) => send(&mut wr, &event).await?,
+                    Ok(event) => {
+                        send(&mut wr, &event).await?;
+                        if event == Event::Exiting {
+                            break;
+                        }
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         // Missed some changes: the current state covers them.
                         let (state, receiver) = service.observe().await;
