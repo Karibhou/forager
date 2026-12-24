@@ -4,100 +4,192 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager — Your relays</title>
-    <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./choose-hive.css" />
+    <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./relays.css" />
   </head>
-  <body>
-    <main class="choose-hive">
-      <h1>Your relays</h1>
-      <p>
-        A relay takes tasks from your hive and works on them, one at a time. Add more relays to work
-        on several tasks at once, each in its own agent role if you like. They all use the same
-        Claude Code account, and each stops taking tasks at your quota reserve.
-      </p>
-      <p>
-        <button
-          class="btn"
-          type="button"
-          data-help-page="getting-started"
-          data-help-section="running-more-than-one-relay"
+  <body class="app">
+    <!-- The sidebar of ui/simple-view.html. Status has aria-current="true", not "page":
+         this page belongs under Status and is not it. -->
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
         >
-          Help with this page
-        </button>
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
       </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status" aria-current="true">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <!-- A button, not a link: it opens the Help window beside this one. -->
+          <li>
+            <button class="nav-item" type="button" title="Help" data-help-page="getting-started">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
 
-      <p id="status" class="status" role="status" aria-live="polite"></p>
-      <p id="error" class="why" role="alert"></p>
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Your relays</h1></div>
+        <div class="page-tools">
+          <button
+            class="btn"
+            type="button"
+            data-help-page="getting-started"
+            data-help-section="running-more-than-one-relay"
+          >
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" />
+            </svg>
+            Help with this page
+          </button>
+        </div>
+      </header>
 
-      <p id="no-hive" hidden>Choose a hive first; relays are added to the hive you work for.</p>
+      <div>
+        <p>
+          A relay takes tasks from your hive and works on them, one at a time. Add more relays to
+          work on several tasks at once, each in its own agent role if you like. They all use the
+          same Claude Code account, and each stops taking tasks at your quota reserve.
+        </p>
+        <p id="status" class="page-news" role="status" aria-live="polite"></p>
+        <p id="error" class="page-news text-danger" role="alert"></p>
+      </div>
+
+      <p id="no-hive" class="card" hidden>
+        Choose a hive first; relays are added to the hive you work for.
+      </p>
 
       <section id="list-section" aria-labelledby="list-heading" hidden>
-        <h2 id="list-heading" tabindex="-1">Relays</h2>
-        <ul id="relays" class="hives"></ul>
+        <h2 class="section-title" id="list-heading" tabindex="-1">Relays</h2>
+        <ul id="relays" class="row-list relays" role="list"></ul>
       </section>
 
       <section id="add-section" aria-labelledby="add-heading" hidden>
-        <h2 id="add-heading">Add a relay</h2>
-        <form id="add-form">
-          <div class="choice">
-            <label for="name">Name</label>
-            <input
-              id="name"
-              required
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              aria-describedby="name-hint"
-            />
-
-            <label for="role">Agent role (optional)</label>
-            <input
-              id="role"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              aria-describedby="role-hint"
-            />
-
-            <label for="model">Model</label>
-            <select id="model" required aria-describedby="model-note rules"></select>
-
-            <label for="model-name" id="model-name-label" hidden>Model name</label>
-            <input
-              id="model-name"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              hidden
-            />
-
-            <label for="effort">Effort</label>
-            <select id="effort"></select>
+        <h2 class="section-title" id="add-heading">Add a relay</h2>
+        <form class="card" id="add-form">
+          <div class="add-fields">
+            <div class="labelled">
+              <label for="name">Name</label>
+              <input
+                class="field"
+                id="name"
+                required
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="name-hint"
+              />
+            </div>
+            <div class="labelled">
+              <label for="role">Agent role (optional)</label>
+              <input
+                class="field"
+                id="role"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="role-hint"
+              />
+            </div>
+            <div class="labelled">
+              <label for="model">Model</label>
+              <span class="select">
+                <select id="model" required aria-describedby="model-note rules"></select>
+              </span>
+            </div>
+            <div class="labelled">
+              <label for="model-name" id="model-name-label" hidden>Model name</label>
+              <input
+                class="field"
+                id="model-name"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                hidden
+              />
+            </div>
+            <div class="labelled">
+              <label for="effort">Effort</label>
+              <span class="select"><select id="effort"></select></span>
+            </div>
           </div>
-          <p id="name-hint" class="hint">
+          <p id="name-hint" class="hint card-hint">
             The name is yours to choose, in letters, digits, "-" and "_". It cannot be the name of
             one of your hives.
           </p>
-          <p id="role-hint" class="hint">
+          <p id="role-hint" class="hint card-hint">
             Leave the role empty to take general work. The hive's owner has to allow a role for your
             GitHub login first.
           </p>
-          <p id="model-note" class="hint" aria-live="polite"></p>
-          <p id="rules" class="rules"></p>
-          <button class="btn btn-primary" type="submit">Add relay</button>
+          <p id="model-note" class="hint card-hint" aria-live="polite"></p>
+          <p id="rules" class="hint card-hint"></p>
+          <div class="field-row">
+            <button class="btn btn-primary field-row-end" type="submit">Add relay</button>
+          </div>
         </form>
       </section>
 
-      <p><a href="simple-view.html">See what Forager is doing</a></p>
-      <p><a href="choose-hive.html">Choose a hive</a></p>
+      <div>
+        <p><a href="simple-view.html">See what Forager is doing</a></p>
+        <p><a href="choose-hive.html">Choose a hive</a></p>
+      </div>
 
-      <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-what">
-        <h2 id="remove-heading">Remove this relay?</h2>
-        <p id="remove-what"></p>
-        <div class="actions">
-          <button class="btn" id="remove-confirm" type="button">Remove</button>
-          <button class="btn" id="remove-cancel" type="button" autofocus>Cancel</button>
+      <dialog
+        class="card remove-dialog"
+        id="remove-dialog"
+        aria-labelledby="remove-heading"
+        aria-describedby="remove-what"
+      >
+        <h2 class="card-title" id="remove-heading">Remove this relay?</h2>
+        <p class="card-text" id="remove-what"></p>
+        <div class="field-row">
+          <button class="btn btn-medium" id="remove-confirm" type="button">Remove</button>
+          <button class="btn btn-medium" id="remove-cancel" type="button" autofocus>Cancel</button>
         </div>
       </dialog>
     </main>
