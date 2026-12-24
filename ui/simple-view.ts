@@ -7,6 +7,7 @@ import {
   announcement,
   fields,
   modeLabel,
+  modelText,
   pauseControl,
   relayRunning,
   statusKind,
@@ -84,14 +85,11 @@ function renderUsage(): void {
 }
 
 // The AI tool card: the tool the quota was measured for, and the model and
-// effort saved for this hive. A running relay does not say which model it
-// was started with, so the line says what was chosen, not what runs.
+// effort the running relay was started with or, without one, the saved ones.
 function renderTool(): void {
-  const chosen = state?.relay_model ?? null;
-  byId("tool-card").hidden = !state?.quota && !chosen;
-  byId("model-line").textContent = chosen
-    ? `Chosen: ${chosen.model} · effort ${chosen.effort}`
-    : "";
+  const model = state ? modelText(state) : null;
+  byId("tool-card").hidden = !state?.quota && model === null;
+  byId("model-line").textContent = model ?? "";
 }
 
 // The quit dialog's choices: with a task running, finish it first or hand
