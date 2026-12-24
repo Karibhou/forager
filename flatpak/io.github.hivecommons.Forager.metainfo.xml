@@ -14,6 +14,7 @@
   <developer id="io.github.hivecommons">
     <name>Hive Commons</name>
   </developer>
+  <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0</project_license>
   <provides>
     <binary>forager</binary>
@@ -38,15 +39,15 @@
     <content_attribute id="violence-bloodshed">none</content_attribute>
     <content_attribute id="sex-nudity">none</content_attribute>
     <content_attribute id="sex-themes">none</content_attribute>
-    <content_attribute id="substances-alcohol">none</content_attribute>
-    <content_attribute id="substances-drugs">none</content_attribute>
-    <content_attribute id="substances-tobacco">none</content_attribute>
+    <content_attribute id="drugs-alcohol">none</content_attribute>
+    <content_attribute id="drugs-narcotics">none</content_attribute>
+    <content_attribute id="drugs-tobacco">none</content_attribute>
     <content_attribute id="language-profanity">none</content_attribute>
     <content_attribute id="language-humor">none</content_attribute>
     <content_attribute id="language-discrimination">none</content_attribute>
-    <content_attribute id="social-info-sharing">mild</content_attribute>
-    <content_attribute id="social-audio-video-chat">none</content_attribute>
-    <content_attribute id="social-location-sharing">none</content_attribute>
+    <content_attribute id="social-info">mild</content_attribute>
+    <content_attribute id="social-audio">none</content_attribute>
+    <content_attribute id="social-location">none</content_attribute>
     <content_attribute id="money-purchasing">none</content_attribute>
     <content_attribute id="money-gambling">none</content_attribute>
   </content_rating>
