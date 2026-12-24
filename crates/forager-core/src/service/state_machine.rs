@@ -595,6 +595,7 @@ impl ServiceStateMachine {
                 self.handle_shutdown().await?;
             }
         }
+        self.continue_exit();
 
         Ok(std::mem::take(&mut self.outbox))
     }
@@ -1840,7 +1841,7 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    /// After a poll, while a quit of Forager waits for its tasks: end the
+    /// After a poll or a command, while a quit of Forager waits for its tasks: end the
     /// service when the last relay is gone. A relay whose stop failed is
     /// asked to stop again at the next poll, so the quit is not forgotten.
     fn continue_exit(&mut self) {
