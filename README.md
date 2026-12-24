@@ -333,8 +333,8 @@ is running, or when you log out. If Forager's background service ends *without*
 stopping the relay — it crashed, or it was killed with `kill -9` — hivectl
 keeps the relay going; when the service starts again it adopts that relay
 and supervises it again (it does not adopt the extra named relays below).
-The ordinary exits stop the relay first: Ctrl-C, logging out and a newer
-Forager window taking over all hand the task back and stop it. Adopting
+The ordinary exits stop the relay first: Ctrl-C, logging out, or a newer
+Forager window taking over. Each hands the task back and stops it. Adopting
 needs hivectl's relay control verbs; with an older hivectl that lacks
 them, a relay left running is neither adopted nor stopped.
 
@@ -347,7 +347,8 @@ relay's files, its container and its place on the hive apart from the
 others. hivectl keeps the relay's model and effort, and Forager keeps its
 role, so to change one of them, remove the relay and add it again. The quota
 reserve is one setting for all your relays: they share one AI account, and
-each is held at the same threshold.
+each is held at the same threshold. "Quit Forager", logging out and choosing
+another hive stop every relay Forager supervises, not only the hive's own.
 
 You can also run the others with hivectl in a terminal; a relay started
 there keeps running under hivectl's own supervisor. The "Your relays" screen
