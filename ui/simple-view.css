@@ -7,14 +7,6 @@
   display: none !important;
 }
 
-/* Help in the sidebar is a button drawn as a section link. */
-button.nav-item {
-  inline-size: 100%;
-  border: 0;
-  text-align: start;
-  cursor: pointer;
-}
-
 /* The task in the banner: name and value pairs that read as two lines. */
 .task dt,
 .task dd {
@@ -46,11 +38,16 @@ button.nav-item {
   overflow-wrap: anywhere;
 }
 
-.quit-dialog {
+.ask-dialog {
   max-inline-size: 30rem;
   padding: 1.25rem;
 }
 
-.quit-dialog::backdrop {
+/* The lines that say how a quit goes take no room while they are empty. */
+.ask-dialog p:empty {
+  display: none;
+}
+
+.ask-dialog::backdrop {
   background-color: rgb(0 0 0 / 0.5);
 }

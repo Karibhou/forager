@@ -238,7 +238,7 @@ may briefly show Working until the next poll reports the pause again:
 | "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
-| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it but does not retry the stop; try Stop again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows) says what hivectl itself sees. |
+| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows) says what hivectl itself sees. |
 
 The "…" stands for what hivectl said. The window does not show the code:
 look a failure up by the words, in the window or in the log (see
@@ -262,9 +262,24 @@ The service keeps running the relay; only the display is lost.
 second and recovers on its own when the service returns. If it stays
 disconnected, the window starts the service again on its own (up to five
 times, with a growing pause); you can also choose **Restart service** from
-the tray menu or the disconnected window. If that does not help, quit
-Forager from its menu and start it again, or look for the service in `ps`
-(it runs as `forager --service`) and check the log for why it exited.
+the tray menu or the disconnected window. If that does not help, choose
+**Quit Forager** in the window or the tray menu, then **Quit anyway**, and
+start Forager again, or look for the service in `ps` (it runs as
+`forager --service`) and check the log for why it exited.
+
+## Forager is still running after I closed it
+
+Closing the window leaves Forager's background service, and its relay,
+running. "Stop contributing" stops the relay and leaves Forager open. To end
+all of it, choose **Quit Forager** in the window or in the tray menu.
+
+If a task is finished first, Forager quits when that task is done; until then
+the window says so and **Keep contributing** takes it back. If Forager says
+that it has not quit, a relay could not be stopped. **Quit anyway** then ends
+Forager and may leave that relay running and using your quota: stop it with
+`hivectl relay stop <name>` in a terminal.
+
+If Forager starts at login, it starts again at the next login.
 
 ## Diagnostics
 

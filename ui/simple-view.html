@@ -61,6 +61,14 @@
           </li>
         </ul>
       </nav>
+      <!-- Not a section, so not in the list above. The question is on the Status page. -->
+      <a class="nav-item" id="link-quit" href="simple-view.html#quit" title="Quit Forager">
+        <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 1.8v5.7" />
+          <path d="M4.6 3.9a5.6 5.6 0 1 0 6.8 0" />
+        </svg>
+        <span class="sidebar-text">Quit Forager</span>
+      </a>
       <p class="sidebar-status" id="sidebar-status">
         <svg
           class="sidebar-status-mark"
@@ -206,10 +214,12 @@
         <div class="row">
           <div class="row-text">
             <p class="row-label">Stop contributing</p>
-            <p class="row-desc" id="quit-hint">Stop the relay and take no more tasks.</p>
+            <p class="row-desc" id="stop-hint">
+              Stop the relay and take no more tasks. Forager stays open.
+            </p>
           </div>
-          <button class="btn" id="btn-quit" type="button" aria-describedby="quit-hint" disabled>
-            Quit Forager
+          <button class="btn" id="btn-stop" type="button" aria-describedby="stop-hint" disabled>
+            Stop contributing
           </button>
         </div>
       </div>
@@ -219,24 +229,56 @@
         <div class="disclosure-body"><dl class="facts" id="details"></dl></div>
       </details>
 
-      <!-- Opened by "Quit Forager". The choices follow the state: see renderQuit. -->
+      <!-- Opened by "Stop contributing". The choices follow the state: see renderStop. -->
       <dialog
-        class="card quit-dialog"
-        id="quit-dialog"
+        class="card ask-dialog"
+        id="stop-dialog"
+        aria-labelledby="stop-heading"
+        aria-describedby="stop-what"
+      >
+        <div class="card-stack">
+          <h2 class="card-title" id="stop-heading">Stop contributing?</h2>
+          <p id="stop-what">
+            Forager stops the relay and takes no more tasks from the hive. This window stays open,
+            and Forager's background service keeps running without a relay. To contribute again,
+            choose Start on the Choose a hive page.
+          </p>
+          <p id="stop-task-note" hidden>
+            A task is running. Choose whether Forager finishes it first or hands it back to the hive
+            now.
+          </p>
+          <button class="btn btn-medium" id="stop-finish" type="button" hidden>
+            Finish the current task, then stop
+          </button>
+          <button class="btn btn-medium" id="stop-hand-back" type="button" hidden>
+            Hand the task back and stop now
+          </button>
+          <button class="btn btn-medium" id="stop-now" type="button">Stop</button>
+          <button class="btn btn-medium" id="stop-cancel" type="button" autofocus>Cancel</button>
+        </div>
+      </dialog>
+
+      <!-- Opened by "Quit Forager" in the sidebar of every page and in the tray menu, which lead to
+           #quit. The choices follow the state: see renderQuit. -->
+      <dialog
+        class="card ask-dialog"
+        id="quit"
         aria-labelledby="quit-heading"
         aria-describedby="quit-what"
       >
         <div class="card-stack">
           <h2 class="card-title" id="quit-heading">Quit Forager?</h2>
           <p id="quit-what">
-            Forager stops the relay and takes no more tasks from the hive. This window stays open,
-            and Forager's background service keeps running without a relay. To contribute again,
-            choose Start on the Choose a hive page.
+            Forager stops every relay and then closes completely: this window, the status icon and
+            the background service. Nothing runs until you open Forager again. To keep contributing
+            in the background, only close the window instead.
           </p>
           <p id="quit-task-note" hidden>
             A task is running. Choose whether Forager finishes it first or hands it back to the hive
             now.
           </p>
+          <p id="quit-problem" class="text-danger" role="alert"></p>
+          <p id="quit-busy" role="status"></p>
           <button class="btn btn-medium" id="quit-finish" type="button" hidden>
             Finish the current task, then quit
           </button>
@@ -244,6 +286,7 @@
             Hand the task back and quit now
           </button>
           <button class="btn btn-medium" id="quit-now" type="button">Quit</button>
+          <button class="btn btn-medium" id="quit-anyway" type="button" hidden>Quit anyway</button>
           <button class="btn btn-medium" id="quit-cancel" type="button" autofocus>Cancel</button>
         </div>
       </dialog>

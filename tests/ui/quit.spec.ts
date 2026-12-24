@@ -2,326 +2,250 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-// serve redirects the .html URL and drops its query string.
-const simpleViewUrl = "/simple-view";
+// "Quit Forager" in the sidebar: it ends the whole app, unlike "Stop
+// contributing" (stop.spec.ts). The question is on the Status page, wherever it
+// was chosen. The app closes the window itself, so here a
+// quit that works leaves the page as it is.
 
-// The scripted service of simple-view.spec.ts, with a `quit` that answers the
-// way the service does: finishing first with a task running drains, anything
-// else stops the relay at once. `window.pushState` sends a `forager://state`
-// event, and `window.refuseQuit` makes the next `quit` fail with that text.
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const noWork = { NoWork: { action: "Wait for work to become available" } };
-    let state: Record<string, unknown> = {
-      mode: "Working",
-      reason: null,
-      hive: { hub_url: "https://hub.example", hive_name: "example-hive" },
-      relay: {
-        hive_name: "example-hive",
-        status: "working",
-        isolation: "podman",
-        version: "6.0.0",
-      },
-      task: {
-        repository: "example-org/example-repo",
-        issue_or_pr: "#123",
-        elapsed_seconds: 1080,
-        progress: "Running the tests",
-      },
-      quota: {
-        tool: "Claude Code",
-        percent_remaining: 62,
-        reserve_percent: 20,
-        window_reset_seconds: null,
-      },
-    };
-    let refusal: string | null = null;
-    const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
-    const emit = (name: string, payload: unknown) => {
-      for (const handler of handlers.get(name) ?? []) handler({ payload });
-    };
-    const commands: string[] = [];
+const noWork = { NoWork: { action: "Wait for work to become available" } };
+const relay = {
+  hive_name: "example-hive",
+  status: "working",
+  isolation: "podman",
+  version: "6.0.0",
+};
+const task = {
+  repository: "example-org/example-repo",
+  issue_or_pr: "#123",
+  elapsed_seconds: 1080,
+  progress: null,
+};
+const working = {
+  mode: "Working",
+  reason: null,
+  hive: { hub_url: "https://hub.example", hive_name: "example-hive" },
+  relay,
+  task,
+  quota: null,
+};
+const idle = { ...working, mode: "Idle", reason: noWork, task: null };
+const stopped = { ...idle, relay: { ...relay, status: "stopped" } };
+const waiting = { ...working, mode: "Draining", reason: noWork, after_task: "Quit" };
+const blocked = { ...waiting, mode: "NeedsAttention", reason: null, task: null };
+
+interface TestWindow {
+  calls: string[];
+  send(event: string, payload: unknown): void;
+  answerQuit(state: unknown, error?: string): void;
+}
+
+// The page with a scripted app. `quit_forager` waits until `answerQuit` gives
+// its answer: a state, or an error as the window process words it.
+const open = async (page: Page, state: object | null, url = "/simple-view") => {
+  await page.addInitScript((state) => {
+    const calls: string[] = [];
+    const handlers = new Map<string, (event: { payload: unknown }) => void>();
+    let answer: ((state: unknown, error?: string) => void) | null = null;
     Object.assign(window, {
-      commands,
-      pushState(next: Record<string, unknown>) {
-        state = { ...state, ...next };
-        emit("forager://state", state);
-      },
-      dropConnection() {
-        emit("forager://disconnected", null);
-      },
-      refuseQuit(text: string) {
-        refusal = text;
-      },
+      calls,
+      send: (event: string, payload: unknown) => handlers.get(event)?.({ payload }),
+      answerQuit: (state: unknown, error?: string) => answer?.(state, error),
       __TAURI__: {
         core: {
-          async invoke(command: string, args?: { finishFirst?: boolean }) {
-            commands.push(args === undefined ? command : `${command}:${JSON.stringify(args)}`);
-            switch (command) {
-              case "get_state":
-                return state;
-              case "quit":
-                // Tauri rejects with the command's error string.
-                if (refusal !== null) throw refusal;
-                state =
-                  args?.finishFirst && state.task
-                    ? { ...state, mode: "Draining", reason: noWork }
-                    : {
-                        ...state,
-                        mode: "Idle",
-                        reason: noWork,
-                        task: null,
-                        relay: { ...(state.relay as object), status: "stopped" },
-                      };
-                return state;
-              default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
-            }
+          invoke(command: string, args?: unknown) {
+            if (command !== "get_state") calls.push(`${command}:${JSON.stringify(args)}`);
+            if (command === "get_state" && state !== null) return Promise.resolve(state);
+            if (command !== "quit_forager") return Promise.reject("not running");
+            return new Promise((resolve, reject) => {
+              answer = (state, error) => (error === undefined ? resolve(state) : reject(error));
+            });
           },
         },
         event: {
           async listen(event: string, handler: (event: { payload: unknown }) => void) {
-            handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+            handlers.set(event, handler);
             return () => {};
           },
         },
       },
     });
-  });
-  await page.goto(simpleViewUrl);
-  await expect(page.locator("#state-label")).toHaveText("Working");
-});
+  }, state);
+  await page.goto(url);
+};
 
-const push = (page: Page, next: Record<string, unknown>) =>
-  page.evaluate((n) => (window as unknown as { pushState(n: unknown): void }).pushState(n), next);
+const answerQuit = (page: Page, state: unknown, error?: string) =>
+  page.evaluate(
+    ([state, error]) =>
+      (window as unknown as TestWindow).answerQuit(state, error as string | undefined),
+    [state, error],
+  );
+const send = (page: Page, event: string, payload: unknown) =>
+  page.evaluate(
+    ([event, payload]) => (window as unknown as TestWindow).send(event as string, payload),
+    [event, payload],
+  );
+const calls = (page: Page) => page.evaluate(() => (window as unknown as TestWindow).calls);
 
-const sent = (page: Page) =>
-  page.evaluate(() => (window as unknown as { commands: string[] }).commands);
-
-const quitButton = (page: Page) => page.getByRole("button", { name: "Quit Forager" });
+const label = (page: Page) => page.locator("#state-label");
+const quitLink = (page: Page) => page.getByRole("link", { name: "Quit Forager", exact: true });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Quit Forager?" });
-const choice = (page: Page, name: string) =>
-  dialog(page).getByRole("button", { name, exact: true });
-
-const taskNote = (page: Page) => dialog(page).getByText("A task is running.");
+const choices = (page: Page) => dialog(page).locator("button:visible");
 
 const finish = "Finish the current task, then quit";
 const handBack = "Hand the task back and quit now";
+const refused = "The relay could not be stopped; it may still take work (RELAY_STOP_FAILED)";
+const problem =
+  'Forager has not quit: The relay could not be stopped; it may still take work. If you quit anyway, a relay may keep running without Forager and use your AI quota. "hivectl relay stop example-hive" in a terminal stops it.';
 
-// No task: the relay is ready and waits for one.
-const idle = {
-  mode: "Idle",
-  task: null,
-  reason: { NoWork: { action: "Wait for work to become available" } },
-};
-
-test("with a task running, Quit Forager asks whether to finish it or hand it back", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await expect(dialog(page)).toBeHidden();
-  await quitButton(page).click();
-
-  await expect(dialog(page)).toBeVisible();
-  await expect(dialog(page)).toContainText("This window stays open");
-  await expect(taskNote(page)).toBeVisible();
-  await expect(choice(page, finish)).toBeVisible();
-  await expect(choice(page, handBack)).toBeVisible();
-  await expect(choice(page, "Cancel")).toBeVisible();
-  await expect(choice(page, "Quit")).toBeHidden();
-  // Opening the dialog sends nothing.
-  expect(await sent(page)).toEqual(["get_state"]);
-});
-
-test("finishing first sends quit with finishFirst true and shows the service's answer", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).click();
-  await choice(page, finish).click();
-
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator("#state-label")).toHaveText("Finishing the current task");
-  expect(await sent(page)).toEqual(["get_state", 'quit:{"finishFirst":true}']);
-});
-
-test("handing the task back sends quit with finishFirst false and shows the service's answer", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).click();
-  await choice(page, handBack).click();
-
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator("#state-label")).toHaveText("Idle");
-  await expect(page.locator('dd[data-field="task"]')).toHaveText("No task");
-  expect(await sent(page)).toEqual(["get_state", 'quit:{"finishFirst":false}']);
-});
-
-test("with no task running, the dialog offers one Quit, which stops at once", async ({ page }) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await push(page, idle);
-  await expect(page.locator("#state-label")).toHaveText("Idle");
-  await quitButton(page).click();
-
-  await expect(dialog(page)).toBeVisible();
-  await expect(taskNote(page)).toBeHidden();
-  await expect(choice(page, finish)).toBeHidden();
-  await expect(choice(page, handBack)).toBeHidden();
-  await expect(choice(page, "Cancel")).toBeVisible();
-  await choice(page, "Quit").click();
-
-  await expect(dialog(page)).toBeHidden();
-  expect(await sent(page)).toEqual(["get_state", 'quit:{"finishFirst":false}']);
-});
-
-test("the dialog follows a task that ends while it is open", async ({ page }) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).click();
-  await expect(choice(page, handBack)).toBeVisible();
-  await push(page, idle);
-
-  await expect(choice(page, handBack)).toBeHidden();
-  await expect(choice(page, finish)).toBeHidden();
-  await expect(choice(page, "Quit")).toBeVisible();
-});
-
-test("Cancel and Escape close the dialog, send nothing and return to the button", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).focus();
+test("the page tells quitting, stopping and closing the window apart", async ({ page }) => {
+  await open(page, stopped);
+  await expect(label(page)).toHaveText("Idle");
+  // With no relay to stop there is still an app to quit.
+  await expect(page.getByRole("button", { name: "Stop contributing" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Stop contributing" })).toHaveAccessibleDescription(
+    "Stop the relay and take no more tasks. Forager stays open.",
+  );
+  await quitLink(page).focus();
   await page.keyboard.press("Enter");
-  await expect(dialog(page)).toBeVisible();
-  // The dialog opens on Cancel, so a second Enter does not quit.
-  await expect(choice(page, "Cancel")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(dialog(page)).toBeHidden();
-  await expect(quitButton(page)).toBeFocused();
-
-  await page.keyboard.press("Enter");
-  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page)).toContainText(
+    "this window, the status icon and the background service",
+  );
+  await expect(dialog(page)).toContainText("in the background, only close the window instead");
+  await expect(choices(page)).toHaveText(["Quit", "Cancel"]);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
-  await expect(quitButton(page)).toBeFocused();
-
-  await expect(page.locator("#state-label")).toHaveText("Working");
-  expect(await sent(page)).toEqual(["get_state"]);
+  await expect(quitLink(page)).toBeFocused();
+  expect(await calls(page)).toEqual([]);
 });
 
-test("the open dialog keeps the keyboard inside it", async ({ page }) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).focus();
-  await page.keyboard.press("Enter");
-  await expect(choice(page, "Cancel")).toBeFocused();
+test("quitting says what it waits for, and cannot be chosen twice", async ({ page }) => {
+  await open(page, idle);
+  await expect(label(page)).toHaveText("Idle");
+  await quitLink(page).click();
+  await dialog(page).getByRole("button", { name: "Quit", exact: true }).click();
 
-  // Tab goes round the dialog's own buttons and never reaches the page behind.
-  const focused: string[] = [];
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press("Tab");
-    focused.push(
-      await page.evaluate(() => {
-        const el = document.activeElement;
-        if (!el || el === document.body) return "nothing";
-        return el.closest("dialog") ? el.id : `outside the dialog: ${el.id || el.tagName}`;
-      }),
-    );
+  await expect(dialog(page)).toContainText("Stopping the relay. This can take a minute.");
+  for (const button of await choices(page).all()) await expect(button).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeVisible();
+  expect(await calls(page)).toEqual(['quit_forager:{"finishFirst":false,"anyway":false}']);
+});
+
+test("with a task, Forager can finish it first, says so, and can be kept", async ({ page }) => {
+  await open(page, working);
+  await expect(label(page)).toHaveText("Working");
+  await quitLink(page).click();
+  await expect(choices(page)).toHaveText([finish, handBack, "Cancel"]);
+  await dialog(page).getByRole("button", { name: finish }).click();
+  await answerQuit(page, waiting);
+
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.locator("#why")).toHaveText(
+    "Forager quits when the current task is done. To go on instead, choose Keep contributing.",
+  );
+  await expect(page.getByRole("button", { name: "Keep contributing" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop contributing" })).toBeDisabled();
+  // The dialog still offers not to wait.
+  await quitLink(page).click();
+  await expect(choices(page)).toHaveText([handBack, "Cancel"]);
+  expect(await calls(page)).toEqual(['quit_forager:{"finishFirst":true,"anyway":false}']);
+});
+
+test("a named relay's task is asked about too", async ({ page }) => {
+  const row = { name: "docs", mode: "Working", relay, task, reason: null, quota: null };
+  await open(page, { ...stopped, relays: [row] });
+  await expect(label(page)).toHaveText("Idle");
+  await quitLink(page).click();
+  await expect(choices(page)).toHaveText([finish, handBack, "Cancel"]);
+});
+
+test("a relay that does not stop is reported, and quitting anyway is offered", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 500 });
+  await open(page, working);
+  await expect(label(page)).toHaveText("Working");
+  await quitLink(page).click();
+  await dialog(page).getByRole("button", { name: handBack }).click();
+  await answerQuit(page, null, refused);
+
+  await expect(dialog(page).getByRole("alert")).toHaveText(problem);
+  await expect(choices(page)).toHaveText([finish, handBack, "Quit anyway", "Cancel"]);
+  await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // The whole dialog is on screen in the smallest window.
+  const box = (await dialog(page).boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(500);
+
+  await dialog(page).getByRole("button", { name: "Quit anyway" }).click();
+  expect((await calls(page)).at(-1)).toBe('quit_forager:{"finishFirst":false,"anyway":true}');
+});
+
+test("a quit that waited and cannot stop the relay says so until it can", async ({ page }) => {
+  await open(page, blocked);
+  await expect(label(page)).toHaveText("Needs attention");
+  await expect(page.locator("#why")).toHaveText(
+    "Forager cannot quit: a relay did not stop, so it may still take tasks. Forager tries again every 15 seconds. To go on instead, choose Keep contributing.",
+  );
+  await quitLink(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("a relay did not stop");
+  await expect(choices(page)).toHaveText(["Quit", "Quit anyway", "Cancel"]);
+});
+
+test("Forager can be quit while its background service is not there", async ({ page }) => {
+  await open(page, working);
+  await expect(label(page)).toHaveText("Working");
+  await send(page, "forager://disconnected", null);
+  await expect(label(page)).toHaveText("Not connected");
+  await quitLink(page).click();
+  await expect(dialog(page).getByRole("alert")).toContainText(
+    "it cannot reach its background service",
+  );
+  await expect(choices(page)).toHaveText(["Quit anyway", "Cancel"]);
+});
+
+test("the tray menu opens the question, each time it is chosen", async ({ page }) => {
+  await open(page, working, "/simple-view#quit");
+  await expect(choices(page)).toHaveText([finish, handBack, "Cancel"]);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog(page)).toBeHidden();
+
+  // The page is open already, and even asks something else.
+  await page.getByRole("button", { name: "Stop contributing" }).click();
+  await page.evaluate(() => (window.location.hash = "#quit"));
+  await expect(dialog(page)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Stop contributing?" })).toBeHidden();
+  expect(await calls(page)).toEqual([]);
+});
+
+test("every page with the sidebar ends it with Quit Forager, which leads to the question", async ({
+  page,
+}) => {
+  await open(page, working);
+  for (const url of ["/simple-view", "/choose-hive", "/relays", "/preferences", "/help"]) {
+    await page.goto(url);
+    await expect(page.locator(".sidebar .nav-item").last(), url).toHaveText("Quit Forager");
+    await quitLink(page).click();
+    await expect(choices(page), url).toHaveText([finish, handBack, "Cancel"]);
+
+    // Cancel leaves the contributor on the Status page, which shows the task.
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Status");
+    await expect(label(page)).toHaveText("Working");
+    await expect(page).not.toHaveURL(/#quit/);
   }
-  expect(focused.filter((where) => where.startsWith("outside"))).toEqual([]);
-  expect(focused).toContain("quit-finish");
-  expect(focused).toContain("quit-hand-back");
 });
 
-test("a quit the service refuses is reported and can be tried again", async ({ page }) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await page.evaluate(() =>
-    (window as unknown as { refuseQuit(text: string): void }).refuseQuit(
-      "Forager is still starting the relay. Try again in a moment. (START_IN_PROGRESS)",
+test("a role typed on Preferences is saved when Quit Forager is chosen", async ({ page }) => {
+  await page.addInitScript(() =>
+    window.addEventListener("pagehide", () =>
+      sessionStorage.setItem("asked", (window as unknown as TestWindow).calls.join("\n")),
     ),
   );
-  await quitButton(page).click();
-  await choice(page, handBack).click();
-
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator("#error")).toContainText("Forager is still starting the relay.");
-  await expect(page.locator("#state-label")).toHaveText("Working");
-  await expect(quitButton(page)).toBeEnabled();
-});
-
-test("Quit Forager is unavailable while the service is not connected", async ({ page }) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await page.evaluate(() => (window as unknown as { dropConnection(): void }).dropConnection());
-  await expect(page.locator("#state-label")).toHaveText("Not connected");
-  await expect(quitButton(page)).toBeDisabled();
-
-  // The next state from the service brings it back.
-  await push(page, {});
-  await expect(quitButton(page)).toBeEnabled();
-});
-
-test("the quit dialog has no accessibility violations, with and without a task", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).click();
+  await open(page, working, "/preferences");
+  await page.locator("#role").fill("reviewer");
+  await quitLink(page).click();
   await expect(dialog(page)).toBeVisible();
-  const withTask = await new AxeBuilder({ page }).analyze();
-  expect(withTask.violations).toEqual([]);
-
-  await push(page, idle);
-  await expect(choice(page, "Quit")).toBeVisible();
-  const withoutTask = await new AxeBuilder({ page }).analyze();
-  expect(withoutTask.violations).toEqual([]);
-});
-
-test("after a quit the page says the relay is stopped and offers nothing that cannot work", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  await quitButton(page).click();
-  await choice(page, handBack).click();
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator('dd[data-field="task"]')).toHaveText("No task");
-
-  // Soft checks, so one run shows every one that fails.
-  const stopped =
-    "Not contributing; the relay is stopped. To contribute again, choose Start on the Choose a hive page.";
-  await expect.soft(page.locator("#why")).toHaveText(stopped);
-  await expect.soft(page.getByRole("status")).toHaveText(`Forager: Idle. ${stopped}`);
-  // Nothing runs, so there is nothing to pause, to finish or to quit.
-  await expect.soft(page.getByRole("button", { name: "Pause" })).toBeDisabled();
-  await expect.soft(page.getByRole("switch", { name: "No new tasks" })).toBeDisabled();
-  await expect.soft(quitButton(page)).toBeDisabled();
-  // The way back to Start stays.
-  await expect.soft(page.getByRole("link", { name: "Choose a hive" })).toBeVisible();
-  await expect.soft(page.locator("#state-label")).toHaveText("Idle");
-  await expect.soft(page).toHaveTitle("Forager — Idle");
-});
-
-test("a quit moves the keyboard focus to the Choose a hive link, an ordinary update does not", async ({
-  page,
-}) => {
-  await expect(quitButton(page)).toBeEnabled();
-  // An ordinary update: the task ends and the relay waits for the next one.
-  // Pause stays available, and the focus stays on it.
-  const pause = page.getByRole("button", { name: "Pause" });
-  await pause.focus();
-  await push(page, idle);
-  await expect(page.locator("#state-label")).toHaveText("Idle");
-  await expect(pause).toBeEnabled();
-  await expect(pause).toBeFocused();
-
-  // Quit by keyboard. The dialog opens on Cancel; Quit is the button before it.
-  await quitButton(page).focus();
-  await page.keyboard.press("Enter");
-  await expect(choice(page, "Cancel")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(choice(page, "Quit")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(dialog(page)).toBeHidden();
-  expect(await sent(page)).toEqual(["get_state", 'quit:{"finishFirst":false}']);
-
-  // Closing the dialog returned the focus to "Quit Forager", which the quit
-  // made unavailable. The focus is on the one thing left to do.
-  await expect(page.getByRole("link", { name: "Choose a hive" })).toBeFocused();
+  const asked = await page.evaluate(() => sessionStorage.getItem("asked"));
+  expect(asked).toContain('set_relay_role:{"role":"reviewer"}');
 });

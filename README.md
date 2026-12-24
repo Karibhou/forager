@@ -261,9 +261,9 @@ The file is read only when the background service starts. That service is
 a separate `forager --service` process which keeps running after the
 Forager window closes, and which writes the whole file back when settings
 change, overwriting a hand edit — so stop the background service itself
-before editing (closing the window or hiding the status icon leaves it
-running), then start Forager again; the new reserve applies the next time
-work starts, and the page shows it.
+before editing (choose "Quit Forager"; closing the window or hiding the
+status icon leaves it running), then start Forager again; the new reserve
+applies the next time work starts, and the page shows it.
 
 ## When Forager refuses to start work
 
@@ -335,9 +335,9 @@ used the next time the relay starts. A relay Forager adopts after its
 service restarts (see below) also keeps the role it started with; hivectl
 does not report that role, so the window shows the role saved for the hive,
 which is the one the next start asks for. The relay stops when you choose
-"Quit Forager" in the Simple View, when you choose another hive while no task
-is running, or when you log out. If Forager's background service ends *without*
-stopping the relay — it crashed, or it was killed with `kill -9` — hivectl
+"Stop contributing" or "Quit Forager", when you choose another hive while no
+task is running, or when you log out. If Forager's background service ends
+*without* stopping the relay — it crashed, or it was killed with `kill -9` — hivectl
 keeps the relay going; when the service starts again it adopts that relay
 and supervises it again (it does not adopt the extra named relays below).
 The ordinary exits stop the relay first: Ctrl-C, logging out, or a newer
@@ -419,29 +419,34 @@ their own words, colour and mark, and a screen reader hears each change.
 The sidebar leads to the hives, the preferences and the help; the role, the
 isolation and the quota in words are under "Details".
 
-"Quit Forager", on the same page, stops contributing. It asks first: with a
+"Stop contributing", on the same page, stops the relay. It asks first: with a
 task running you choose between finishing that task and handing it back to
 the hive now; either way Forager then stops the relay and takes no more
 tasks. The window stays open and the background service keeps running
-without a relay; Start on the "Choose a hive" screen begins again. Closing
-the window is not a way to stop: the background service and the relay keep
-working without it.
+without a relay; Start on the "Choose a hive" screen begins again.
+
+"Quit Forager", in the sidebar and in the tray icon's menu, ends Forager
+completely. It offers the same choice for a running task, stops every
+relay, and then closes the window, the tray icon and the background service.
+If a relay cannot be stopped Forager does not quit; it says so and offers to
+quit anyway. Closing the window is neither: the background service and the
+relay keep working without it.
 
 While Forager finishes the task first, the page and the tray icon's menu say
-that it stops afterwards, and "Keep contributing" on the page takes that
-back. Pause is unavailable while it waits, because a paused task never
+that it stops or quits afterwards, and "Keep contributing" on the page takes
+that back. Pause is unavailable while it waits, because a paused task never
 finishes. "No new tasks" is different: it keeps the relay, which waits until
 you turn it off again.
 
-After a quit the page says "Not contributing; the relay is stopped" and how
-to start again. Pause, "No new tasks" and "Quit Forager" are unavailable
-until a relay runs again.
+After "Stop contributing" the page says "Not contributing; the relay is
+stopped" and how to start again. Pause, "No new tasks" and "Stop
+contributing" are unavailable until a relay runs again.
 
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the
-window or hides the icon. If the background service connection is lost, the
-tray and the window title say "Not connected": the window process starts the
+window, hides the icon or quits Forager. If the background service connection
+is lost, the tray and the window title say "Not connected": the window process starts the
 service again on its own, up to five times with a growing pause between
 tries, and the tray menu and the disconnected window both offer a "Restart
 service" action, so recovery no longer means quitting and relaunching

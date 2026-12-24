@@ -221,8 +221,19 @@ export function announcement(previous: SimpleState | null, state: SimpleState): 
   return why ? `${text} ${why}` : text;
 }
 
+/// Whether any relay works on a task: the hive's own, or a named one beside it.
+export function taskRunning(state: SimpleState): boolean {
+  return state.task !== null || (state.relays ?? []).some((row) => row.task !== null);
+}
+
+/// What the quit dialog says when Forager cannot quit as asked, for `problem`.
+export function quitProblem(problem: string, state: SimpleState | null): string {
+  const hive = state?.hive?.hive_name ?? "<hive>";
+  return `Forager has not quit: ${problem.replace(/\.$/, "")}. If you quit anyway, a relay may keep running without Forager and use your AI quota. "hivectl relay stop ${hive}" in a terminal stops it.`;
+}
+
 /// Whether a relay is there to act on. Without one, or with one that has
-/// stopped, Pause, "No new tasks" and Quit Forager can do nothing.
+/// stopped, Pause, "No new tasks" and Stop contributing can do nothing.
 export function relayRunning(state: SimpleState): boolean {
   return state.relay !== null && !relayStopped(state);
 }
