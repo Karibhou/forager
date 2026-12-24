@@ -82,6 +82,8 @@ const PAGES = [
     answers: { get_state: idle, default_hub: hub, list_hub_hives: [], joined_hives: [] },
     ready: { at: "#status", text: "0 hives on this hub." },
     opens: { page: "getting-started", section: "2-choosing-a-hive" },
+    // The three entries of the sidebar: Status, Hives and Help.
+    before: 3,
   },
   {
     name: "the consent page",
