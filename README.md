@@ -324,9 +324,9 @@ starts the relay. The window and the tray show the role the relay asked for.
 
 A relay that is already running keeps the role it started with, because
 hivectl does not change a relay that is up. A role you save while it runs is
-used the next time the relay starts. Forager's window has no stop button
-yet; the relay stops when you choose another hive while no task is running,
-when you log out, or when Forager's background service ends.
+used the next time the relay starts. The relay stops when you choose "Quit
+Forager" in the Simple View, when you choose another hive while no task is
+running, when you log out, or when Forager's background service ends.
 
 **The second relay, and any after it.** On the "Choose a hive" screen, under
 "Before you start", choose **Run more than one relay**. The "Your relays"

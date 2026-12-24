@@ -2360,7 +2360,9 @@ impl ServiceStateMachine {
             tokio::task::spawn_blocking(move || client.hive_remove_relay(&remove_name)).await;
         match removed {
             Ok(Ok(())) => {
-                self.settings.set_relay_role(&name, None);
+                // `name` has the case hivectl saved it in; the role is kept
+                // under the lowercase name.
+                self.settings.set_relay_role(&name.to_lowercase(), None);
                 self.save_settings()?;
                 self.broadcast_state().await;
             }
@@ -5647,6 +5649,27 @@ mod tests {
         assert_eq!(fake.relay_removes(), ["test-hive-review".to_string()]);
         assert_eq!(sm.settings.relay_role("test-hive-review"), None);
         assert!(sm.state.relays.iter().all(|r| r.name != "test-hive-review"));
+    }
+
+    /// A relay saved with capitals in a shell is removed under the name
+    /// hivectl has, and its role, kept under the lowercase name, goes too.
+    #[tokio::test]
+    async fn removing_a_relay_saved_with_capitals_takes_its_role_with_it() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        fake.hive_add_relay("test-hive", "Test-Hive-Scan", SHELL_MODEL)
+            .unwrap();
+        sm.settings
+            .set_relay_role("test-hive-scan", Some("scanner".into()));
+
+        sm.handle_command(ServiceCommand::RemoveRelay {
+            name: "Test-Hive-Scan".into(),
+        })
+        .await
+        .unwrap();
+        assert_eq!(fake.relay_removes(), ["Test-Hive-Scan".to_string()]);
+        assert_eq!(sm.settings.relay_role("test-hive-scan"), None);
+        assert!(sm.state.relay_roles.is_empty());
     }
 
     /// A named relay with a task in flight holds a hive switch back, as the

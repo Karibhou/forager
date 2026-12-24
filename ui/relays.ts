@@ -64,7 +64,7 @@ function renderList(): void {
         const note = document.createElement("p");
         note.className = "hint";
         note.textContent =
-          "The hive's own relay. Start it on the Choose a hive page; pause or stop it on the page that shows what Forager is doing.";
+          "The hive's own relay. Start it on the Choose a hive page; pause it, or stop it with Quit Forager, on the page that shows what Forager is doing.";
         item.append(note);
         return item;
       }
