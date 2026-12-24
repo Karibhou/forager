@@ -38,6 +38,17 @@ export interface RulesCheck {
   min_effort: string | null;
 }
 
+// The Claude models Forager offers that the hive accepts (`offered_models`).
+export interface ModelOffer {
+  models: string[];
+  // false when the hive gave no answer for one or more of them.
+  all_answered: boolean;
+}
+
+// The value of the Model list's last entry, which reveals the box to type a
+// model in. No model name has a space in it.
+export const ANOTHER_MODEL = "another model";
+
 // Rust's CheckResult: "Ok", or { Missing: { fix } }.
 export type CheckResult = "Ok" | { Missing: { fix: string } };
 
@@ -138,6 +149,23 @@ export function chosenHives(
   const profile = { name: chosen.hive_name, hub: chosen.hub_url, active: false, disabled: false };
   const unmarked = hives.map((hive) => ({ ...hive, joined: false }));
   return markJoined(unmarked, [profile], hub).map((hive) => hive.joined);
+}
+
+// The models in the Model list: those the hive accepts out of the ones
+// Forager offers, then those the hive lists by name, then `kept`, the saved
+// and the chosen model, which stay in the list whatever the hive says.
+export function modelOptions(
+  offer: ModelOffer | null,
+  checks: (RulesCheck | null)[],
+  kept: string[],
+): string[] {
+  return [];
+}
+
+// What to say about the Model list, or "" when it speaks for itself. `offer`
+// is null while the hive is being asked.
+export function modelsNote(offer: ModelOffer | null, checks: (RulesCheck | null)[]): string {
+  return "";
 }
 
 export function rulesSummary(check: RulesCheck): string {
