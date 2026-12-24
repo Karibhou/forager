@@ -199,16 +199,26 @@ fn icon(kind: StatusKind) -> Image<'static> {
     Image::new_owned(status::icon_rgba(kind), ICON_SIZE, ICON_SIZE)
 }
 
+/// The tray menu from top to bottom: each item's id, its words, and whether
+/// it can be chosen when the icon appears.
+fn menu_items() -> [(&'static str, &'static str, bool); 4] {
+    [
+        (MENU_STATUS, "Forager", false),
+        (MENU_OPEN, "Open Forager", true),
+        // The disconnected state's recovery action; enabled only then (see
+        // `put_on_surfaces`).
+        (MENU_RESTART, "Restart service", false),
+        // Closes this window process only; the background service, and any
+        // task, keep running.
+        (MENU_HIDE, "Hide status icon", true),
+    ]
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
-    let summary = MenuItem::with_id(app, MENU_STATUS, "Forager", false, None::<&str>)?;
-    let open = MenuItem::with_id(app, MENU_OPEN, "Open Forager", true, None::<&str>)?;
-    // The disconnected state's recovery action; enabled only then (see
-    // `put_on_surfaces`).
-    let restart = MenuItem::with_id(app, MENU_RESTART, "Restart service", false, None::<&str>)?;
-    // Closes this window process only; the background service, and any
-    // task, keep running.
-    let hide = MenuItem::with_id(app, MENU_HIDE, "Hide status icon", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&summary, &open, &restart, &hide])?;
+    let [summary, open, restart, hide] = menu_items()
+        .map(|(id, text, enabled)| MenuItem::with_id(app, id, text, enabled, None::<&str>));
+    let (summary, restart) = (summary?, restart?);
+    let menu = Menu::with_items(app, &[&summary, &open?, &restart, &hide?])?;
     let icon = TrayIconBuilder::with_id("forager-status")
         .icon(icon(StatusKind::Idle))
         .tooltip("Forager")
@@ -255,5 +265,20 @@ pub fn open_window(app: &AppHandle) {
             let _ = window.set_focus();
         }
         Err(e) => warn!("Could not open the Forager window: {}", e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tray_menu_can_quit_forager() {
+        let usable: Vec<&str> = menu_items()
+            .into_iter()
+            .filter(|(_, _, enabled)| *enabled)
+            .map(|(_, text, _)| text)
+            .collect();
+        assert_eq!(usable, ["Open Forager", "Hide status icon", "Quit Forager"]);
     }
 }

@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 // The look of the Status page, ui/simple-view.html, in ui/app.css: the
 // sidebar, the cards of each state, and that everything fits the window. What
-// the controls do is in simple-view.spec.ts and quit.spec.ts.
+// the controls do is in simple-view.spec.ts, stop.spec.ts and quit.spec.ts.
 
 const SCHEMES = ["light", "dark"] as const;
 
@@ -338,15 +338,15 @@ for (const colorScheme of SCHEMES) {
       });
     }
 
-    test("the quit dialog has the design and is accessible", async ({ page }) => {
+    test("the stop dialog has the design and is accessible", async ({ page }) => {
       await page.setViewportSize(SMALLEST);
       await open(page, working);
-      await page.getByRole("button", { name: "Quit Forager" }).click();
-      const dialog = page.getByRole("dialog", { name: "Quit Forager?" });
+      await page.getByRole("button", { name: "Stop contributing" }).click();
+      const dialog = page.getByRole("dialog", { name: "Stop contributing?" });
       await expect(dialog).toHaveCSS("border-top-left-radius", "10px");
       await expect(dialog.getByRole("button")).toHaveText([
-        "Finish the current task, then quit",
-        "Hand the task back and quit now",
+        "Finish the current task, then stop",
+        "Hand the task back and stop now",
         "Cancel",
       ]);
       expect(await overflow(page)).toMatchObject({ wide: [], cut: [] });
