@@ -14,7 +14,8 @@ pub mod update_check;
 
 #[cfg(unix)]
 pub use runtime::{
-    ForagerService, ServiceOptions, Shared, ensure_service_running, get_service_state, send_command,
+    ForagerService, ServiceOptions, Shared, end_service, ensure_service_running, get_service_state,
+    send_command, wait_for_service_end,
 };
 
 use crate::{protocol::Command, state::SetupPrerequisites};
@@ -38,6 +39,11 @@ pub enum ServiceCommand {
     },
     /// Take back a quit that waits for its task.
     KeepContributing,
+    /// Stop every relay, then end the service.
+    Exit {
+        finish_first: bool,
+        anyway: bool,
+    },
     UpdateSettings {
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,
@@ -139,6 +145,13 @@ impl From<Command> for ServiceCommand {
                 relay: None,
             } => ServiceCommand::Quit { finish_first },
             Command::KeepContributing => ServiceCommand::KeepContributing,
+            Command::Exit {
+                finish_first,
+                anyway,
+            } => ServiceCommand::Exit {
+                finish_first,
+                anyway,
+            },
             Command::JoinHive { hub, address, hive } => {
                 ServiceCommand::JoinHive { hub, address, hive }
             }

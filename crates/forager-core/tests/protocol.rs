@@ -298,3 +298,20 @@ fn newline_delimited_format() {
     assert_eq!(line.matches('\n').count(), 1);
     assert!(line.ends_with('\n'));
 }
+
+#[test]
+fn exit_and_exiting_keep_their_wire_shape() {
+    let cmd = Command::from_line(r#"{"type":"Exit","finish_first":true}"#).unwrap();
+    assert_eq!(
+        cmd,
+        Command::Exit {
+            finish_first: true,
+            anyway: false
+        }
+    );
+    assert_eq!(
+        cmd.to_line().unwrap(),
+        "{\"type\":\"Exit\",\"finish_first\":true,\"anyway\":false}\n"
+    );
+    assert_eq!(Event::Exiting.to_line().unwrap(), "{\"type\":\"Exiting\"}\n");
+}

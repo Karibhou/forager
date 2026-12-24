@@ -37,6 +37,10 @@ const PAUSE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// first and then runs it; both hold the service's state lock meanwhile.
 const RELAY_EDIT_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// A quit, of the relays or of Forager itself, stops every relay through
+/// hivectl, one after another. hivectl gets up to 60 s for each.
+const STOP_REPLY_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// How long to wait for the service to answer `cmd`.
 fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
@@ -44,6 +48,7 @@ fn reply_timeout(cmd: &Command) -> Duration {
         Command::Start { .. } => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,
         Command::AddRelay { .. } | Command::RemoveRelay { .. } => RELAY_EDIT_REPLY_TIMEOUT,
+        Command::Quit { .. } | Command::Exit { .. } => STOP_REPLY_TIMEOUT,
         _ => REPLY_TIMEOUT,
     }
 }
@@ -135,7 +140,7 @@ impl ServiceClient {
                         "The Forager service speaks protocol versions {min_version} to {max_version}, not {PROTOCOL_VERSION}"
                     ));
                 }
-                Some(Event::State(_) | Event::Notice { .. }) => {}
+                Some(Event::State(_) | Event::Notice { .. } | Event::Exiting) => {}
             }
         }
     }
@@ -227,7 +232,7 @@ pub async fn say_hello(dir: &Path) -> HelloOutcome {
                     return Ok(HelloOutcome::Unusable(format!("{text} ({code})")));
                 }
                 // Notices can come first; the answer follows.
-                Event::Notice { .. } => {}
+                Event::Notice { .. } | Event::Exiting => {}
             }
         }
     })

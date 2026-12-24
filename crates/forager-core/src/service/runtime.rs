@@ -16,6 +16,7 @@ use crate::{
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify, broadcast};
 use tokio::task::JoinHandle;
@@ -42,6 +43,8 @@ pub struct Shared {
     /// every command (a join's recording step included) waits for it, and
     /// windows that only connect do not.
     polling: Mutex<()>,
+    /// Set once the service has begun to end for a quit of Forager.
+    leaving: AtomicBool,
 }
 
 impl Shared {
@@ -74,7 +77,11 @@ impl Shared {
                 };
             }
         };
-        self.publish(&sm, events)
+        let reply = self.publish(&sm, events);
+        if sm.leaving() {
+            self.leave();
+        }
+        reply
     }
 
     /// Start work. Starting a relay runs hivectl — two capabilities reads, a
@@ -237,7 +244,7 @@ impl Shared {
                     }
                     snapshot = Some(state);
                 }
-                notice @ Event::Notice { .. } => {
+                notice @ (Event::Notice { .. } | Event::Exiting) => {
                     let _ = self.events.send(notice);
                 }
                 answer @ Event::Reply(_) => {
@@ -252,7 +259,7 @@ impl Shared {
     /// Check on the supervised relay and publish what changed.
     /// The status read runs without the state lock, so windows can connect
     /// meanwhile; stopping or handing back a relay afterwards still holds it.
-    pub async fn poll_relay(&self) {
+    pub async fn poll_relay(self: &Arc<Self>) {
         let _one_at_a_time = self.polling.lock().await;
         let plan = self.state_machine.lock().await.begin_poll();
         let Some(plan) = plan else {
@@ -263,6 +270,9 @@ impl Shared {
         let events = sm.finish_poll(polled).await;
         if !events.is_empty() {
             self.publish(&sm, events);
+        }
+        if sm.leaving() {
+            self.leave();
         }
     }
 
@@ -322,6 +332,30 @@ impl Shared {
         self.handle(ServiceCommand::Quit { finish_first: false }).await;
     }
 
+    /// End the service because the contributor quit Forager. Every window is
+    /// told first: one that only lost its connection would start the service
+    /// again. Runs beside the command that asked, so its reply is sent.
+    fn leave(self: &Arc<Self>) {
+        if self.leaving.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            info!("Forager was quit; ending the service");
+            let _ = shared.events.send(Event::Exiting);
+            // Each connection ends once it has passed the event on.
+            let told = async {
+                while shared.events.receiver_count() > 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            if tokio::time::timeout(TELL_WINDOWS_WAIT, told).await.is_err() {
+                warn!("A window did not take the news that Forager is quitting");
+            }
+            shared.stop();
+        });
+    }
+
     /// Let go of the socket so a newer Forager window can start its own
     /// service: stop accepting clients and remove the socket, the way
     /// Ctrl-C's shutdown does, minus the signal.
@@ -350,6 +384,9 @@ impl ServiceOptions {
         }
     }
 }
+
+/// How long an ending service waits until its windows know.
+const TELL_WINDOWS_WAIT: Duration = Duration::from_secs(2);
 
 /// How often the service reads the relay's status.
 const RELAY_POLL_INTERVAL: Duration = Duration::from_secs(15);
@@ -470,6 +507,7 @@ impl ForagerService {
             joining: Mutex::new(()),
             starting: Mutex::new(()),
             polling: Mutex::new(()),
+            leaving: AtomicBool::new(false),
         });
 
         let supervised = shared.clone();
@@ -576,8 +614,9 @@ impl ForagerService {
         self.shutdown().await
     }
 
-    /// Wait until the service stopped itself: a newer Forager window has
-    /// taken the socket over. Ctrl-C stops it from outside instead.
+    /// Wait until the service stopped itself: the contributor quit Forager,
+    /// or a newer Forager window has taken the socket over. Ctrl-C stops it
+    /// from outside instead.
     pub async fn stopped(&self) {
         self.shared.stopped.notified().await;
     }
@@ -701,6 +740,43 @@ async fn replace_older_service(
     Err(anyhow::anyhow!(
         "The older Forager service did not stop; start Forager again"
     ))
+}
+
+/// How long a service ended by a signal may take: it stops its relays first,
+/// for which hivectl gets up to 60 s.
+const SIGNAL_WAIT: Duration = Duration::from_secs(65);
+
+/// Wait until the service that answered an `Exit` has let go of its socket.
+/// False when it still holds it after `STOP_WAIT`.
+pub async fn wait_for_service_end() -> bool {
+    match SocketConfig::new(AuthToken::new()) {
+        Ok(config) => socket::wait_until_free(&config, STOP_WAIT).await,
+        Err(_) => false,
+    }
+}
+
+/// End a service that does not take an `Exit`, because it is older or does
+/// not answer, with the signal a logout sends it: it stops its relays, lets
+/// go of the socket and ends. Without a service there is nothing to do.
+pub async fn end_service() -> Result<()> {
+    let config = SocketConfig::new(AuthToken::new())?;
+    let Ok(stream) = tokio::net::UnixStream::connect(config.socket_path()).await else {
+        return Ok(());
+    };
+    // The kernel reports both. A process id of 0 is one in another sandbox.
+    let Some((pid, uid)) = socket::peer_credentials(&stream).filter(|(pid, _)| *pid > 0) else {
+        anyhow::bail!("the background service's process is not known");
+    };
+    if uid != unsafe { libc::getuid() } {
+        anyhow::bail!("the background service runs as another user");
+    }
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if !socket::wait_until_free(&config, SIGNAL_WAIT).await {
+        anyhow::bail!("the background service did not end");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1823,5 +1899,150 @@ mod tests {
             .is_err_and(|e| e.is::<socket::AlreadyRunning>()));
         ServiceClient::connect(dir.path()).await.unwrap();
         service.shutdown().await.unwrap();
+    }
+
+    /// A service whose window has started a relay, and a window watching it.
+    async fn contributing(
+        dir: &std::path::Path,
+    ) -> (
+        ForagerService,
+        Arc<crate::hive::fake::FakeHiveClient>,
+        ServiceClient,
+    ) {
+        let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir, AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+        settle_startup_adoption(&service).await;
+        for command in [
+            join("test-hive"),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+            Command::GiveConsent {
+                hive: "test-hive".into(),
+                tool: crate::join::DEFAULT_TOOL.into(),
+            },
+            Command::Start { relay: None },
+        ] {
+            client::send_command_in(dir, command).await.unwrap();
+        }
+        assert!(hive.is_relay_started());
+        let watcher = ServiceClient::connect(dir).await.unwrap();
+        (service, hive, watcher)
+    }
+
+    /// Wait until the service has told `watcher` that Forager is quitting and
+    /// closed its connection, and has ended itself.
+    async fn expect_exit(service: &ForagerService, mut watcher: ServiceClient) {
+        timeout(Duration::from_secs(5), async {
+            loop {
+                match watcher.next_event().await.unwrap() {
+                    Some(Event::Exiting) => break,
+                    Some(_) => {}
+                    None => panic!("the connection closed before the window was told"),
+                }
+            }
+            assert!(watcher.next_event().await.unwrap().is_none());
+            service.stopped().await;
+        })
+        .await
+        .expect("the service did not end");
+        service.shutdown_gracefully().await.unwrap();
+    }
+
+    fn exit(finish_first: bool, anyway: bool) -> Command {
+        Command::Exit {
+            finish_first,
+            anyway,
+        }
+    }
+
+    #[tokio::test]
+    async fn quitting_forager_stops_the_relay_tells_the_window_and_ends_the_service() {
+        let dir = tempdir().unwrap();
+        let (service, hive, watcher) = contributing(dir.path()).await;
+
+        let state = client::send_command_in(dir.path(), exit(false, false))
+            .await
+            .unwrap();
+        assert_eq!(state.after_task, None);
+        assert_eq!(hive.get_relay_status().status, "stopped");
+        expect_exit(&service, watcher).await;
+        assert!(!dir.path().join("socket").exists());
+        assert!(!dir.path().join("token").exists());
+
+        // Forager opened again starts a service of its own.
+        let again = start_in(dir.path()).await.unwrap();
+        ServiceClient::connect(dir.path()).await.unwrap();
+        again.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn quitting_forager_is_refused_while_the_relay_does_not_stop() {
+        let dir = tempdir().unwrap();
+        let (service, hive, watcher) = contributing(dir.path()).await;
+        hive.set_fail(
+            "relay_stop",
+            crate::hive::HiveError::Other("hivectl refused".into()),
+        );
+
+        let error = client::send_command_in(dir.path(), exit(false, false))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The relay could not be stopped; it may still take work (RELAY_STOP_FAILED)"
+        );
+        // The service, and its watch over the relay, go on.
+        assert!(!service.shared.leaving.load(Ordering::Relaxed));
+        ServiceClient::connect(dir.path()).await.unwrap();
+
+        // The contributor quits anyway.
+        client::send_command_in(dir.path(), exit(false, true))
+            .await
+            .unwrap();
+        expect_exit(&service, watcher).await;
+    }
+
+    #[tokio::test]
+    async fn quitting_forager_after_the_task_ends_the_service_without_a_window() {
+        let dir = tempdir().unwrap();
+        let (service, hive, watcher) = contributing(dir.path()).await;
+        let mut status = hive.get_relay_status();
+        status.status = "working".into();
+        status.current_task = Some(crate::hive::RelayTask {
+            repository: "hivecommons/forager".into(),
+            issue_or_pr: "#70".into(),
+            started_at: "2026-12-17T10:00:00Z".into(),
+            hold_deadline: None,
+        });
+        hive.set_relay_status(status);
+        service.shared.poll_relay().await;
+
+        let state = client::send_command_in(dir.path(), exit(true, false))
+            .await
+            .unwrap();
+        assert_eq!(state.after_task, Some(crate::state::AfterTask::Quit));
+        service.shared.poll_relay().await;
+        assert!(!service.shared.leaving.load(Ordering::Relaxed));
+
+        // The window is closed, and the task ends.
+        drop(watcher);
+        let mut status = hive.get_relay_status();
+        status.current_task = None;
+        hive.set_relay_status(status);
+        service.shared.poll_relay().await;
+        timeout(Duration::from_secs(5), service.stopped())
+            .await
+            .expect("the service did not end");
+        assert_eq!(hive.get_relay_status().status, "stopped");
+        service.shutdown_gracefully().await.unwrap();
     }
 }
