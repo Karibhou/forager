@@ -30,11 +30,15 @@ import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { relayStopped } from "./relay-status.js";
 import { modelKeptText } from "./hive-choice.js";
+import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import type { StatusKind } from "./simple-view-model.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 
 interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
+  // The running task, if there is one. This page only asks whether there is.
+  task?: object | null;
   setup: { consent: CheckResult };
   // The share of the usage kept for the contributor, in percent. The service
   // sends it whether or not a relay runs.
@@ -81,6 +85,8 @@ const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hiv
 function showNewsAfter(id: "hub-form" | "btn-start"): void {
   const status = byId("status");
   if (byId(id).nextElementSibling !== status) byId(id).after(status, byId("relay-status"));
+  // The lines are back in the room keepStartInPlace kept for them.
+  if (id === "hub-form") byId(id).style.paddingBottom = "";
 }
 
 // Say something in the status line. What Start did stays there until another
@@ -90,9 +96,24 @@ function say(text: string): void {
   byId("status").textContent = text;
 }
 
+// The foot of the sidebar: the state in words, colour and shape, and the hive.
+function showInSidebar(kind: StatusKind, label: string, hive: string): void {
+  byId("sidebar-status").dataset.kind = kind;
+  byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+  byId("sidebar-state").textContent = label;
+  byId("sidebar-hive").textContent = hive;
+}
+
+function renderSidebar(): void {
+  if (state === null) return showInSidebar("disconnected", "Not connected", "");
+  const kind = statusKind(state.mode, Boolean(state.task));
+  showInSidebar(kind, modeLabel(state.mode), state.hive?.hive_name ?? "");
+}
+
 // Why no task is running, where tasks run, and whether a newer Forager is
 // out, as the service reports it.
 function renderRelay(): void {
+  renderSidebar();
   // While a start is on its way, the reason the last one failed is not news.
   const text = state && !starting ? relayStatusLines(state).join(" ") : "";
   // The same text put in again would be read out again.
@@ -185,6 +206,12 @@ async function reserveIsSaved(): Promise<boolean> {
   return saved;
 }
 
+// A hive's open work, and first of all that it is offline.
+function workText(hive: HubHive): string {
+  const work = openWorkText(hive.open_work);
+  return canJoin(hive) ? work : `Offline. ${work}`;
+}
+
 function renderHives(): void {
   const list = byId<HTMLUListElement>("hives");
   const active = document.activeElement;
@@ -199,19 +226,21 @@ function renderHives(): void {
   for (const [i, hive] of markJoined(hubHives, joined, hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
+    item.className = "row hive-row";
     item.dataset.hiveKey = JSON.stringify([hubOrigin(address), hive.name]);
     const title = hiveTitle(hive);
     const name = document.createElement("h3");
+    name.className = "row-label row-label-strong";
     name.textContent = title;
     name.tabIndex = -1;
     const description = document.createElement("p");
-    description.className = "description";
+    // One line; the pointer over it shows the whole text.
+    description.className = "row-desc truncate";
     description.textContent = describeHive(hive);
+    description.title = describeHive(hive);
     const work = document.createElement("p");
-    work.className = "open-work";
-    work.textContent = canJoin(hive)
-      ? openWorkText(hive.open_work)
-      : `Offline. ${openWorkText(hive.open_work)}`;
+    work.className = "row-meta";
+    work.textContent = workText(hive);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
@@ -228,11 +257,15 @@ function renderHives(): void {
     button.addEventListener("click", () => join(hub, address, hive.name));
     const restoreFocus = focusedHive === item.dataset.hiveKey;
     if (restoreFocus) focusTarget = focusedAction === "join" && !button.disabled ? button : name;
-    item.append(name, description, work);
+    const text = document.createElement("div");
+    text.className = "row-text";
+    text.append(name, description);
+    const actions = document.createElement("div");
+    actions.className = "hive-actions";
     const note = accessNote(hive);
     if (note !== null) {
       const access = document.createElement("p");
-      access.className = "hint";
+      access.className = "row-desc";
       access.textContent = note;
       const request = document.createElement("button");
       request.type = "button";
@@ -241,13 +274,16 @@ function renderHives(): void {
       request.textContent = "Request access in the browser";
       request.addEventListener("click", () => openHiveList(hub));
       if (restoreFocus && focusedAction === "request") focusTarget = request;
-      item.append(access, request);
+      text.append(access);
+      actions.append(request);
     }
-    item.append(button);
+    actions.append(button);
+    item.append(text, work, actions);
     list.append(item);
   }
   if (hubHives.length === 0) {
     const item = document.createElement("li");
+    item.className = "row";
     item.textContent = "No hives listed yet.";
     list.append(item);
   }
@@ -300,8 +336,21 @@ function renderModels(): void {
     select.value = picked;
   }
   const typed = picked === ANOTHER_MODEL;
-  byId("model-name-label").hidden = !typed;
-  byId("model-name").hidden = !typed;
+  byId("model-name-field").hidden = !typed;
+}
+
+// The head of the chosen hive's card. The hub's list has its open work and
+// its description; when it is not in the list, the card has its name only.
+function renderChosen(name: string): void {
+  const chosen = chosenHives(
+    hubHives,
+    state?.hive ?? null,
+    byId<HTMLInputElement>("hub-url").value,
+  );
+  const hive = hubHives.find((_, i) => chosen[i]);
+  byId("chosen-name").textContent = hive ? hiveTitle(hive) : name;
+  byId("chosen-work").textContent = hive ? workText(hive) : "";
+  byId("chosen-description").textContent = hive ? describeHive(hive) : "";
 }
 
 function renderSetup(): void {
@@ -309,6 +358,7 @@ function renderSetup(): void {
   const hive = state?.hive?.hive_name ?? null;
   section.hidden = hive === null;
   if (hive === null) return;
+  renderChosen(hive);
 
   const consent = state?.setup.consent ?? { Missing: { fix: "" } };
   byId("consent-status").textContent =
@@ -317,6 +367,8 @@ function renderSetup(): void {
       : `Before any task for ${hive} runs, read and agree to what Forager will do.`;
   byId("btn-consent").textContent =
     consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
+  // Until the contributor has agreed, reading it is the one thing to do.
+  byId("btn-consent").classList.toggle("btn-primary", consent !== "Ok");
 
   renderModels();
   byId("model-note").textContent = modelsNote(offer, [accepts, rules]);
@@ -369,6 +421,7 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
   say(`Joining ${hive}…`);
   try {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
+    renderSidebar();
     rulesRequest++;
     rules = null;
     accepts = null;
@@ -475,6 +528,11 @@ function keepStartInPlace(change: () => void): void {
   const before = top();
   change();
   window.scrollBy(0, top() - before);
+  // At the top of the page there is nothing left to scroll: the lines that
+  // moved from above Start to below it leave their room behind.
+  const up = before - top();
+  const form = byId("hub-form");
+  if (up > 0) form.style.paddingBottom = `${(parseFloat(form.style.paddingBottom) || 0) + up}px`;
 }
 
 // Say beside the Start button that the relay did not start. `text` is empty
@@ -551,7 +609,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
 
-  // Leaving a box saves it, and the text that says so is above Start.
+  // A text above Start can change while Start is being pressed.
   keepInPlace(byId("btn-start"), byId("setup"));
 
   byId("hub-form").addEventListener("submit", (event) => {
@@ -618,6 +676,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     void loadOffer();
     if (showSavedChoice()) void checkRules();
   });
+  void listen<null>("forager://disconnected", () =>
+    showInSidebar("disconnected", "Not connected", ""),
+  );
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
   await refreshJoined();
   await loadHives();

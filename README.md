@@ -142,6 +142,7 @@ built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
 `app-prototype.spec.ts`,
 `choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
+`hives-page.spec.ts`,
 `light-contrast.spec.ts`,
 `permissions-page.spec.ts`,
 `status-page.spec.ts` and
