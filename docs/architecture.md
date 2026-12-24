@@ -288,6 +288,11 @@ commands wait until hivectl answers.
   window meeting a service whose `min_version` is above its own version
   refuses to start and never replaces that newer service.
 
+Adding a command or event, or a field to `ForagerState`, is a compatible
+change when both sides tolerate unknown variants (serde does); changing
+the meaning or shape of an existing message is not, and bumps
+`PROTOCOL_VERSION`.
+
 ### A service of another build
 
 An update does not end a background service that runs, and the version number
@@ -312,11 +317,6 @@ going back to an earlier release.
   do not replace each other's service in turn.
 - A service that does not end stays in use, as long as it speaks the window's
   protocol version. The reason is in the log.
-
-Adding a command or event, or a field to `ForagerState`, is a compatible
-change when both sides tolerate unknown variants (serde does); changing
-the meaning or shape of an existing message is not, and bumps
-`PROTOCOL_VERSION`.
 
 ## Reason codes and their stability guarantee
 

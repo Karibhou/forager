@@ -35,7 +35,11 @@ async fn wait_for(dir: &Path, reached: impl Fn(&ServiceClient) -> bool) -> Servi
     timeout(Duration::from_secs(10), async {
         let mut client = ServiceClient::connect(dir).await.unwrap();
         while !reached(&client) {
-            client.next_event().await.unwrap().expect("the service ended");
+            client
+                .next_event()
+                .await
+                .unwrap()
+                .expect("the service ended");
         }
         client
     })
@@ -85,13 +89,19 @@ async fn a_window_of_another_build_replaces_the_service_and_its_task_goes_back()
     hive.set_relay_started(false);
     let service = working_service(dir.path(), &hive).await;
     let client = wait_for(dir.path(), |client| client.state().hive.is_some()).await;
-    assert_eq!(client.state().reason, Some(Reason::lending_paused_after_restart()));
+    assert_eq!(
+        client.state().reason,
+        Some(Reason::lending_paused_after_restart())
+    );
     service.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn a_service_of_the_same_build_is_left_alone() {
-    assert!(build_id().is_some(), "this build cannot be told from another");
+    assert!(
+        build_id().is_some(),
+        "this build cannot be told from another"
+    );
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
     std::fs::write(&settings, SETTINGS).unwrap();
@@ -118,7 +128,12 @@ async fn replace_a_service_without_a_build_name(dir: &Path, shown: Value) -> Vec
         loop {
             let (stream, _) = listener.accept().await.unwrap();
             let (rd, mut wr) = stream.into_split();
-            let hello = BufReader::new(rd).lines().next_line().await.unwrap().unwrap();
+            let hello = BufReader::new(rd)
+                .lines()
+                .next_line()
+                .await
+                .unwrap()
+                .unwrap();
             let hello: Value = serde_json::from_str(&hello).unwrap();
             assert_eq!(hello["token"], "a-token");
             versions.push(hello["version"].as_u64().unwrap() as u32);
@@ -127,7 +142,9 @@ async fn replace_a_service_without_a_build_name(dir: &Path, shown: Value) -> Vec
                     min_version: MIN_PROTOCOL_VERSION,
                     max_version: MIN_PROTOCOL_VERSION,
                 };
-                wr.write_all(refusal.to_line().unwrap().as_bytes()).await.unwrap();
+                wr.write_all(refusal.to_line().unwrap().as_bytes())
+                    .await
+                    .unwrap();
                 return versions;
             }
             wr.write_all(format!("{shown}\n").as_bytes()).await.unwrap();
@@ -148,10 +165,18 @@ async fn an_older_service_is_replaced_and_the_next_one_knows_whether_it_was_lend
     let stopped = json!({"hive_name": "bees", "status": "stopped"});
     let cases = [
         ("lending", json!({"relay": working}), Some("bees")),
-        ("only a named relay", json!({"relays": [{"relay": working}]}), Some("bees")),
+        (
+            "only a named relay",
+            json!({"relays": [{"relay": working}]}),
+            Some("bees"),
+        ),
         ("stopped", json!({"relay": stopped}), None),
         ("never started", json!({}), None),
-        ("stops after its task", json!({"relay": working, "after_task": "Stop"}), None),
+        (
+            "stops after its task",
+            json!({"relay": working, "after_task": "Stop"}),
+            None,
+        ),
     ];
     for (what, shown, lending_for) in cases {
         let dir = tempfile::tempdir().unwrap();
@@ -165,7 +190,11 @@ async fn an_older_service_is_replaced_and_the_next_one_knows_whether_it_was_lend
             answer[field] = value.clone();
         }
         let versions = replace_a_service_without_a_build_name(dir.path(), answer).await;
-        assert_eq!(versions, [MIN_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION + 1], "{what}");
+        assert_eq!(
+            versions,
+            [MIN_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION + 1],
+            "{what}"
+        );
 
         let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         let saved: Value = serde_json::from_str(&saved).unwrap();
