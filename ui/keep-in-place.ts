@@ -31,8 +31,11 @@ export function keepInPlace(button: HTMLElement, section: HTMLElement): void {
     const top = place - scrolled;
     const inWindow = top < window.innerHeight && top + button.offsetHeight > 0;
     // Code that also scrolled has put the page where it wants it.
-    if (keeping && moved !== 0 && inWindow && window.scrollY === scrolled)
+    if (keeping && moved !== 0 && inWindow && window.scrollY === scrolled) {
+      // A window that shows the whole page has nothing to scroll: make room.
+      document.body.style.minHeight = `${window.innerHeight + scrolled + moved}px`;
       window.scrollBy(0, moved);
+    }
     look();
   }).observe(document.body, {
     attributes: true,

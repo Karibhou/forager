@@ -4,108 +4,221 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager — Choose a hive</title>
-    <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./choose-hive.css" />
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./hives.css" />
   </head>
-  <body>
-    <main class="choose-hive">
-      <h1>Choose a hive</h1>
-      <p>
-        A hive is a project that takes help from contributors' AI tools. Pick one to lend yours to.
-      </p>
-      <p>
-        <button
-          class="btn"
-          type="button"
-          data-help-page="getting-started"
-          data-help-section="2-choosing-a-hive"
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
         >
-          Help with this page
-        </button>
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
       </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives" aria-current="page">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <!-- A button, not a link: it opens the Help window beside this one. -->
+          <li>
+            <button class="nav-item" type="button" title="Help" data-help-page="getting-started">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
 
-      <form id="hub-form" class="hub">
-        <label for="hub-url">Hub</label>
-        <input id="hub-url" name="hub" type="url" required autocomplete="url" />
-        <button class="btn" type="submit">Show hives</button>
-      </form>
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Choose a hive</h1>
+          <p class="page-subtitle">
+            A hive is a project that takes help from contributors' AI tools. Pick one to lend yours
+            to.
+          </p>
+        </div>
+        <div class="page-tools">
+          <button
+            class="btn"
+            type="button"
+            data-help-page="getting-started"
+            data-help-section="2-choosing-a-hive"
+          >
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" />
+            </svg>
+            Help with this page
+          </button>
+        </div>
+      </header>
 
-      <p id="status" class="status" role="status" aria-live="polite"></p>
-      <p id="relay-status" class="status" aria-live="polite"></p>
-      <p id="simple-view-link" hidden><a href="simple-view.html">See what Forager is doing</a></p>
-      <p id="setup-link"><a href="first-run.html">Check your setup again</a></p>
+      <!-- One grid item, so a line that says nothing takes no gap. The two
+           lines move beside Start once it is pressed: see showNewsAfter. -->
+      <div>
+        <form id="hub-form" class="toolbar">
+          <label class="toolbar-label" for="hub-url">Hub</label>
+          <input
+            class="field hub-field"
+            id="hub-url"
+            name="hub"
+            type="url"
+            required
+            autocomplete="url"
+          />
+          <button class="btn" type="submit">Show hives</button>
+        </form>
+        <p id="status" class="news" role="status" aria-live="polite"></p>
+        <p id="relay-status" class="news" aria-live="polite"></p>
+        <div class="page-links">
+          <p id="simple-view-link" hidden>
+            <a href="simple-view.html">See what Forager is doing</a>
+          </p>
+          <p id="setup-link"><a href="first-run.html">Check your setup again</a></p>
+        </div>
+      </div>
 
       <section id="setup" aria-labelledby="setup-heading" hidden>
-        <h2 id="setup-heading">Before you start</h2>
-        <p id="consent-status"></p>
-        <button class="btn" id="btn-consent" type="button">Read what Forager will do</button>
+        <h2 class="section-title" id="setup-heading">Before you start</h2>
+        <div class="card">
+          <div class="card-header">
+            <!-- Not a heading: the list below has the hive's heading. -->
+            <p class="card-title" id="chosen-name"></p>
+            <span class="chip chip-success">Chosen</span>
+            <p class="card-meta" id="chosen-work"></p>
+          </div>
+          <p class="card-text" id="chosen-description"></p>
 
-        <div class="choice">
-          <label for="model">Model</label>
-          <select id="model" aria-describedby="model-note"></select>
+          <div class="consent-line">
+            <p class="card-text" id="consent-status"></p>
+            <button class="btn" id="btn-consent" type="button">Read what Forager will do</button>
+          </div>
 
-          <label for="model-name" id="model-name-label" hidden>Model name</label>
-          <input
-            id="model-name"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            hidden
-          />
+          <div class="choice">
+            <div class="field-row">
+              <div class="labelled">
+                <label for="model">Model</label>
+                <span class="select">
+                  <select id="model" aria-describedby="model-note"></select>
+                </span>
+              </div>
+              <div class="labelled" id="model-name-field" hidden>
+                <label for="model-name" id="model-name-label">Model name</label>
+                <input
+                  class="field"
+                  id="model-name"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
+              </div>
+              <div class="labelled">
+                <label for="effort">Effort</label>
+                <span class="select"><select id="effort"></select></span>
+              </div>
+              <div class="labelled">
+                <label for="reserve">Keep for myself</label>
+                <span class="select">
+                  <select id="reserve" aria-describedby="reserve-hint"></select>
+                </span>
+              </div>
+              <div class="labelled">
+                <label for="role">Agent role (optional)</label>
+                <input
+                  class="field"
+                  id="role"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  aria-describedby="role-hint"
+                />
+              </div>
+              <button
+                class="btn btn-primary field-row-end"
+                id="btn-start"
+                type="button"
+                disabled
+                aria-describedby="start-why"
+              >
+                Start
+              </button>
+            </div>
 
-          <label for="effort">Effort</label>
-          <select id="effort"></select>
-          <p id="model-status" class="status" aria-live="polite"></p>
-
-          <label for="reserve">Keep for myself</label>
-          <select id="reserve" aria-describedby="reserve-hint"></select>
-          <p id="reserve-hint" class="hint">
-            Forager stops taking tasks when this much of your usage is left. With 0%, it takes tasks
-            until none is left, then waits for your usage to reset.
-          </p>
-          <p id="reserve-status" class="status" aria-live="polite"></p>
-
-          <label for="role">Agent role (optional)</label>
-          <input
-            id="role"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            aria-describedby="role-hint"
-          />
+            <!-- The texts of the choices are below Start, so one that appears
+                 does not move it. -->
+            <p id="start-why" class="hint card-hint text-danger" aria-live="polite"></p>
+            <p id="rules" class="hint card-hint"></p>
+            <p id="model-note" class="hint card-hint" aria-live="polite"></p>
+            <p id="model-status" class="hint card-hint" aria-live="polite"></p>
+            <p id="reserve-status" class="hint card-hint" aria-live="polite"></p>
+            <p id="role-status" class="hint card-hint" aria-live="polite"></p>
+            <p id="reserve-hint" class="hint card-hint">
+              Forager stops taking tasks when this much of your usage is left. With 0%, it takes
+              tasks until none is left, then waits for your usage to reset.
+            </p>
+            <p id="role-hint" class="hint card-hint">
+              Leave this empty to take general work. To run this relay in one role, type the role's
+              name as the hive's owner gave it to you, such as reviewer or scanner. The owner has to
+              allow that role for your GitHub login first. The owner can also assign your login a
+              role of their own, which then applies to all your relays.
+            </p>
+          </div>
+          <p class="hint card-hint"><a href="relays.html">Run more than one relay</a></p>
         </div>
-        <p id="role-hint" class="hint">
-          Leave this empty to take general work. To run this relay in one role, type the role's name
-          as the hive's owner gave it to you, such as reviewer or scanner. The owner has to allow
-          that role for your GitHub login first. The owner can also assign your login a role of
-          their own, which then applies to all your relays.
-        </p>
-        <p id="role-status" class="status" aria-live="polite"></p>
-
-        <p id="model-note" class="hint" aria-live="polite"></p>
-        <p id="rules" class="rules"></p>
-        <p id="start-why" class="why" aria-live="polite"></p>
-        <button
-          class="btn btn-primary"
-          id="btn-start"
-          type="button"
-          disabled
-          aria-describedby="start-why"
-        >
-          Start
-        </button>
-        <p><a href="relays.html">Run more than one relay</a></p>
       </section>
 
       <section aria-labelledby="hives-heading">
-        <h2 id="hives-heading" tabindex="-1">Hives on this hub</h2>
-        <ul id="hives" class="hives"></ul>
+        <h2 class="section-title" id="hives-heading" tabindex="-1">Hives on this hub</h2>
+        <ul id="hives" class="row-list" role="list"></ul>
       </section>
 
       <section aria-labelledby="joined-heading">
-        <h2 id="joined-heading">Your hives</h2>
-        <p class="hint">The hives hivectl has for you. A change made with hivectl shows here.</p>
-        <ul id="joined" class="joined"></ul>
+        <h2 class="section-title" id="joined-heading">Your hives</h2>
+        <ul id="joined" class="card joined" role="list"></ul>
+        <p class="hint list-hint">
+          The hives hivectl has for you. A change made with hivectl shows here.
+        </p>
       </section>
     </main>
     <script type="module" src="./choose-hive.js"></script>
