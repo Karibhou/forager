@@ -138,6 +138,9 @@ pub enum Command {
         model: String,
         effort: String,
     },
+    /// Choose the AI tool Forager lends, one of [`crate::join::TOOLS`].
+    /// Refused while a relay runs. Each hive needs consent for each tool.
+    SetTool { tool: String },
     /// Give consent for a hive and tool.
     GiveConsent { hive: String, tool: String },
     /// Report the latest host and sign-in checks. Consent is recorded separately.
@@ -242,6 +245,7 @@ mod tests {
             known_bad: None,
             relay_role: None,
             relay_model: None,
+            tool: crate::join::DEFAULT_TOOL.into(),
             quota_reserve_percent: None,
             update_check_failing: false,
             update_check_last_ok: None,

@@ -97,7 +97,8 @@ left running by a previous service once at startup
 `relay status` and supervises the relay found running for the hive the
 window shows — the one the restore picked, else the active profile, else
 the first listed — (or stops it if it fails the first-observation checks
-or belongs to another hive); a relay running for any further profile is
+or belongs to another hive; an agy relay without a quota reading is kept,
+drained, since it may still wait for its sign-in); a relay running for any further profile is
 stopped, as Forager supervises one. Extra named relays (`<hive>-review`)
 are never looked for, so they are left alone. Adoption needs hivectl's
 relay control verbs; an older hivectl that lacks them leaves the relay
@@ -303,6 +304,7 @@ suggested action:
 | `HANDED_BACK` | A pause lasted too long; the task was handed back to the hive. |
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
+| `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
 | `HIVE_TOO_OLD` | Hive version below the minimum. |

@@ -9,7 +9,7 @@ use crate::{
     },
 };
 use crate::hive::{Hive, HiveError};
-use crate::join::{self, DEFAULT_TOOL};
+use crate::join::{self, DEFAULT_TOOL, TOOLS};
 use crate::service::notify::{self, LoginExpiryNotifier};
 use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay};
 use crate::settings::Settings;
@@ -245,6 +245,8 @@ pub enum StartPlan {
         profile: String,
         reserve: u8,
         role: Option<String>,
+        /// The AI tool the relay runs.
+        tool: String,
         /// The model and effort saved for the relay, if a choice is saved.
         model: Option<crate::settings::SavedModel>,
     },
@@ -256,6 +258,7 @@ pub(super) async fn start_relay(
     profile: String,
     reserve: u8,
     role: Option<String>,
+    tool: String,
     model: Option<crate::settings::SavedModel>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
@@ -264,19 +267,21 @@ pub(super) async fn start_relay(
         // the service that started it, or one started with hivectl by hand
         // — is adopted rather than doubled, so no second relay takes tasks
         // beside the first.
-        if let Some(adopted) = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve)? {
+        let running = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve, &tool)?;
+        if let Some(adopted) = running {
             return Ok(adopted);
         }
         let model = model.as_ref().map(|saved| crate::hive::RelayModel {
             model: &saved.model,
             effort: &saved.effort,
         });
-        Relay::start_with_model(
+        Relay::start_with_tool(
             client.as_ref(),
             &capabilities,
             &profile,
             reserve,
             role.as_deref(),
+            &tool,
             model,
         )
     })
@@ -444,6 +449,7 @@ impl ServiceStateMachine {
         // long this run has been up.
         self.state.update_check_last_ok = self.settings.update_check_last_ok;
         self.state.relay_roles = self.settings.relay_roles.clone();
+        self.state.tool = self.settings.tool().to_string();
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
         self.settings_file = Some(path);
@@ -476,6 +482,7 @@ impl ServiceStateMachine {
             known_bad: None,
             relay_role: None,
             relay_model: None,
+            tool: DEFAULT_TOOL.to_string(),
             quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
             update_check_failing: false,
             update_check_last_ok: None,
@@ -562,6 +569,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::SetModel { hive, model, effort } => {
                 self.handle_set_model(hive, model, effort).await?;
+            }
+            ServiceCommand::SetTool { tool } => {
+                self.handle_set_tool(tool).await?;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
@@ -708,6 +718,8 @@ impl ServiceStateMachine {
             ("Claude Code sign-in", &checks.claude_signin),
         ]
         .into_iter()
+        // Claude Code's sign-in is only asked for when it is the tool lent.
+        .filter(|(name, _)| *name != "Claude Code sign-in" || self.settings.tool() == DEFAULT_TOOL)
         .find_map(|(name, result)| match result {
             CheckResult::Missing { fix } => Some(format!("{name}: {fix}")),
             CheckResult::Ok => None,
@@ -768,6 +780,7 @@ impl ServiceStateMachine {
                 profile,
                 reserve: self.settings.quota_reserve_percent,
                 role,
+                tool: self.settings.tool().to_string(),
                 model,
             };
         }
@@ -804,6 +817,10 @@ impl ServiceStateMachine {
     /// that was never added says so when hivectl refuses it.
     pub async fn begin_start_named(&mut self, name: &str) -> StartPlan {
         self.outbox.clear();
+        if let Some(error) = self.named_relays_refusal() {
+            self.outbox.push(error);
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
+        }
         if let Some((code, text)) = self.start_gates() {
             self.outbox.push(Event::Error {
                 code: code.into(),
@@ -885,8 +902,20 @@ impl ServiceStateMachine {
             profile: name.to_string(),
             reserve: self.settings.quota_reserve_percent,
             role,
+            tool: DEFAULT_TOOL.to_string(),
             model,
         }
+    }
+
+    /// Why no named relay can be added or started, if none can: they run
+    /// Claude Code, which consent was not asked for when another tool is
+    /// chosen.
+    fn named_relays_refusal(&self) -> Option<Event> {
+        (self.settings.tool() != DEFAULT_TOOL).then(|| Event::Error {
+            code: "TOOL_NOT_FOR_NAMED_RELAYS".to_string(),
+            text: "The other relays run Claude Code. Choose Claude Code as the AI tool to use them"
+                .to_string(),
+        })
     }
 
     /// Record the outcome of the relay start [`Self::begin_start`] asked
@@ -1025,9 +1054,10 @@ impl ServiceStateMachine {
                 profile,
                 reserve,
                 role,
+                tool,
                 model,
             } => {
-                let started = start_relay(client, profile, reserve, role, model).await;
+                let started = start_relay(client, profile, reserve, role, tool, model).await;
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
@@ -1040,14 +1070,17 @@ impl ServiceStateMachine {
     /// does wait for it, so a quit or "no new tasks" is not overridden by
     /// the adopted relay. A Start waits for it in the service runtime, so
     /// it sees the adopted relay instead of starting a second one beside
-    /// it. Nothing is taken when a relay is supervised already.
-    pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8)> {
+    /// it. Returns the client, the quota reserve and the AI tool, which
+    /// cannot change meanwhile. Nothing is taken when a relay is supervised
+    /// already.
+    pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8, String)> {
         if self.relay.is_some() || self.starting.is_some() {
             return None;
         }
         let client = self.hive_client.clone()?;
         self.starting = Some(StartKind::Own);
-        Some((client, self.settings.quota_reserve_percent))
+        let tool = self.settings.tool().to_string();
+        Some((client, self.settings.quota_reserve_percent, tool))
     }
 
     /// Whether the service was asked to stop while this machine could not
@@ -1160,14 +1193,7 @@ impl ServiceStateMachine {
             self.broadcast_state().await;
         } else {
             if self.state.hive.is_none() {
-                self.state.setup.consent =
-                    if self.settings.has_consent(&hive.hive_name, DEFAULT_TOOL) {
-                        CheckResult::Ok
-                    } else {
-                        CheckResult::Missing {
-                            fix: "Review and confirm the consent statement".to_string(),
-                        }
-                    };
+                self.state.setup.consent = self.consent_for(&hive.hive_name);
                 // The role, model and effort saved for this hive's relay
                 // come back with the hive, as they do on a restore: the
                 // window shows what the next Start asks for and gives.
@@ -2546,6 +2572,10 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return Ok(());
         }
+        if let Some(error) = self.named_relays_refusal() {
+            self.outbox.push(error);
+            return Ok(());
+        }
         // The name keys hivectl's instance directory and the role setting,
         // and travels to hivectl as an argument: it gets the same rules a
         // role name gets.
@@ -2915,6 +2945,67 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// Whether the contributor agreed to work for `hive` with the chosen AI
+    /// tool.
+    fn consent_for(&self, hive: &str) -> CheckResult {
+        if self.settings.has_consent(hive, self.settings.tool()) {
+            CheckResult::Ok
+        } else {
+            CheckResult::Missing {
+                fix: "Review and confirm the consent statement".to_string(),
+            }
+        }
+    }
+
+    /// Choose the AI tool Forager lends. Consent is given for a hive and a
+    /// tool, so a tool the contributor has not agreed to for the joined hive
+    /// asks for it again, and the model and effort shown become the ones saved
+    /// for the new tool. Refused while a relay runs, which would go on with
+    /// the old tool.
+    async fn handle_set_tool(&mut self, tool: String) -> Result<()> {
+        if !TOOLS.contains(&tool.as_str()) {
+            self.outbox.push(Event::Error {
+                code: "UNKNOWN_TOOL".to_string(),
+                text: format!("Forager cannot lend {tool:?}. It can lend {}", TOOLS.join(" and ")),
+            });
+            return Ok(());
+        }
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return Ok(());
+        }
+        if tool == self.settings.tool() {
+            self.broadcast_state().await;
+            return Ok(());
+        }
+        if self.relay.is_some() || !self.named.is_empty() {
+            self.outbox.push(Event::Error {
+                code: "TOOL_WHILE_RUNNING".to_string(),
+                text: "Stop contributing before you change the AI tool".to_string(),
+            });
+            return Ok(());
+        }
+        // Saved first: a tool that cannot be saved is not used.
+        let before = self.settings.tool.clone();
+        self.settings.set_tool(&tool);
+        if let Err(e) = self.save_settings() {
+            self.settings.tool = before;
+            return Err(e);
+        }
+        self.state.tool = tool;
+        if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
+            self.state.setup.consent = self.consent_for(&hive);
+            self.state.relay_model = self.settings.relay_model(&hive).cloned();
+        }
+        // What stopped the other tool's relay says nothing about this one.
+        if self.state.mode == Mode::NeedsAttention {
+            self.state.mode = Mode::Idle;
+            self.state.reason = None;
+        }
+        self.broadcast_state().await;
+        Ok(())
+    }
+
     /// Why joining `hive` must wait, if it must: switching hives while a
     /// task may be running would carry work on without the new hive's
     /// consent. A relay start running outside the state lock also holds a
@@ -3096,13 +3187,7 @@ impl ServiceStateMachine {
             self.record_lending(false);
         }
         // Consent is per hive and tool: joining another hive needs it again.
-        self.state.setup.consent = if self.settings.has_consent(&joined.hive_name, DEFAULT_TOOL) {
-            CheckResult::Ok
-        } else {
-            CheckResult::Missing {
-                fix: "Review and confirm the consent statement".to_string(),
-            }
-        };
+        self.state.setup.consent = self.consent_for(&joined.hive_name);
         // Each hive's relay keeps its own role.
         self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
         // And its own model and effort.
@@ -3153,13 +3238,7 @@ impl ServiceStateMachine {
         let Some(profile) = joined.iter().find(|j| j.active).or_else(|| joined.first()) else {
             return std::mem::take(&mut self.outbox);
         };
-        let consent = if self.settings.has_consent(&profile.name, DEFAULT_TOOL) {
-            CheckResult::Ok
-        } else {
-            CheckResult::Missing {
-                fix: "Review and confirm the consent statement".to_string(),
-            }
-        };
+        let consent = self.consent_for(&profile.name);
         // The role saved for this hive's relay comes back with the hive,
         // as it does on a join: the window shows what Start will ask for.
         self.state.relay_role = self.settings.relay_role(&profile.name).map(str::to_string);
@@ -3227,7 +3306,7 @@ impl ServiceStateMachine {
 
         self.settings.set_consent(&hive, &tool, true);
         self.save_settings()?;
-        if tool == DEFAULT_TOOL {
+        if tool == self.settings.tool() {
             self.state.setup.consent = CheckResult::Ok;
         }
         self.broadcast_state().await;
@@ -3863,10 +3942,10 @@ mod tests {
     }
 
     async fn adopt_at_startup(sm: &mut ServiceStateMachine) -> Vec<Event> {
-        let (client, reserve) = sm.begin_adopt().expect("a hive client to adopt with");
+        let (client, reserve, tool) = sm.begin_adopt().expect("a hive client to adopt with");
         let preferred = sm.joined_hive_name();
         let adopted = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
+            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
         })
         .await;
         sm.finish_adopt(adopted).await
@@ -3930,7 +4009,7 @@ mod tests {
         // The adoption is under way when the service is asked to stop.
         // The quit a graceful shutdown sends first is refused by the
         // adoption's own window...
-        let (client, reserve) = sm.begin_adopt().expect("a hive client to adopt with");
+        let (client, reserve, tool) = sm.begin_adopt().expect("a hive client to adopt with");
         let quit = sm
             .handle_command(ServiceCommand::Quit { finish_first: false })
             .await
@@ -3939,7 +4018,7 @@ mod tests {
         // ...so the signal itself must stop the relay the adoption finds.
         tx.send(()).unwrap();
         let adopted = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, None)
+            relay::adopt_running(client.as_ref(), reserve, None, &tool)
         })
         .await;
         sm.finish_adopt(adopted).await;
@@ -4028,7 +4107,7 @@ mod tests {
         let mut sm = ready_machine().with_hive(fake.clone());
         orphaned_relay(&fake);
 
-        let (client, reserve) = sm.begin_adopt().unwrap();
+        let (client, reserve, tool) = sm.begin_adopt().unwrap();
         // Adoption is under way, outside the lock.
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
             .await
@@ -4039,7 +4118,7 @@ mod tests {
         assert!(sm.begin_adopt().is_none());
 
         let adopted = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, None)
+            relay::adopt_running(client.as_ref(), reserve, None, &tool)
         })
         .await;
         sm.finish_adopt(adopted).await;
@@ -4952,12 +5031,13 @@ mod tests {
             profile,
             reserve,
             role,
+            tool,
             model,
         } = plan
         else {
             panic!("expected a relay start");
         };
-        let started = start_relay(client, profile, reserve, role, model).await;
+        let started = start_relay(client, profile, reserve, role, tool, model).await;
         sm.finish_start(started).await;
     }
 

@@ -736,6 +736,13 @@ pub async fn set_relay_model(
     send_command(Command::SetModel { hive, model, effort }).await
 }
 
+/// Choose the AI tool Forager lends, `claude` or `agy`. Refused while a relay
+/// runs. The joined hive's consent is per tool, so it may be asked for again.
+#[tauri::command]
+pub async fn set_tool(tool: String) -> Result<ForagerState, String> {
+    send_command(Command::SetTool { tool }).await
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]
@@ -837,26 +844,28 @@ pub async fn joined_hives() -> Result<Vec<JoinedHive>, String> {
 #[tauri::command]
 pub async fn check_hive_rules(hive: String, model: String, effort: String) -> Result<RulesCheck, String> {
     let choice = ModelChoice {
-        tool: join::DEFAULT_TOOL.to_string(),
+        tool: get_service_state().await?.tool,
         model,
         effort,
     };
     with_hivectl(move |client| join::check_hive_rules(client, &hive, &choice)).await
 }
 
-/// The Claude models Forager offers that the hive accepts.
+/// The models Forager offers for the chosen AI tool that the hive accepts.
 #[tauri::command]
 pub async fn offered_models(hive: String) -> Result<ModelOffer, String> {
-    with_hivectl(move |client| join::offered_models(client, &hive)).await
+    let tool = get_service_state().await?.tool;
+    with_hivectl(move |client| join::offered_models_for(client, &hive, &tool)).await
 }
 
-/// The consent statement and the words of its confirmation.
+/// The consent statement, the words of its confirmation and the AI tool it is
+/// for.
 #[tauri::command]
 pub async fn consent_statement() -> Result<ConsentStatement, String> {
     Ok(ConsentStatement {
         points: join::CONSENT_STATEMENT.iter().map(|p| p.to_string()).collect(),
         confirmation: join::CONSENT_CONFIRMATION.to_string(),
-        tool: join::DEFAULT_TOOL.to_string(),
+        tool: get_service_state().await?.tool,
     })
 }
 

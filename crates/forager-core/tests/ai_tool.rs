@@ -1,0 +1,218 @@
+//! Lending agy (Google's Antigravity CLI) in place of Claude Code. The tests
+//! talk to the service the way the window does, in the protocol's JSON.
+
+use forager_core::hive::fake::FakeHiveClient;
+use forager_core::hive::Hive;
+use forager_core::protocol::{AuthToken, Command, Event};
+use forager_core::service::state_machine::ServiceStateMachine;
+use forager_core::service::ServiceCommand;
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
+/// A service that keeps its settings in `dir`, with every setup check passed.
+/// Claude Code is signed in only when `claude` says so.
+async fn service(hive: Arc<dyn Hive>, dir: &Path, claude: bool) -> ServiceStateMachine {
+    let (tx, _rx) = broadcast::channel(16);
+    let mut sm = ServiceStateMachine::new(AuthToken::new(), tx)
+        .with_hive(hive)
+        .with_settings_file(dir.join("settings.json"));
+    let claude = if claude {
+        json!("Ok")
+    } else {
+        json!({"Missing": {"fix": "Sign in."}})
+    };
+    let checks = json!({
+        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": claude,
+    });
+    send(&mut sm, json!({"type": "UpdateSetup", "checks": checks})).await;
+    sm
+}
+
+/// Send `command` as the window writes it. The answer is the state after it,
+/// and the code of the error it was refused with, if it was.
+async fn send(sm: &mut ServiceStateMachine, command: Value) -> (Value, Option<String>) {
+    let command: Command = serde_json::from_value(command.clone())
+        .unwrap_or_else(|e| panic!("the service does not know the command {command}: {e}"));
+    let events = sm
+        .handle_command(ServiceCommand::from(command))
+        .await
+        .unwrap();
+    let refused = events.into_iter().find_map(|event| match event {
+        Event::Error { code, .. } => Some(code),
+        _ => None,
+    });
+    (serde_json::to_value(sm.current_state()).unwrap(), refused)
+}
+
+async fn join(sm: &mut ServiceStateMachine, hive: &str) -> Value {
+    let hub = "https://hub.example.com";
+    let (state, refused) = send(sm, json!({"type": "JoinHive", "hub": hub, "hive": hive})).await;
+    assert_eq!(refused, None);
+    state
+}
+
+fn set_tool(tool: &str) -> Value {
+    json!({"type": "SetTool", "tool": tool})
+}
+
+fn consent(tool: &str) -> Value {
+    json!({"type": "GiveConsent", "hive": "bees", "tool": tool})
+}
+
+fn set_model(model: &str) -> Value {
+    json!({"type": "SetModel", "hive": "bees", "model": model, "effort": "high"})
+}
+
+/// Claude Code is the tool until another is chosen, and the settings file does
+/// not mention one until then.
+#[tokio::test]
+async fn claude_code_stays_the_tool_until_another_is_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    let (state, _) = send(&mut sm, consent("claude")).await;
+    assert_eq!(state["tool"], "claude");
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(!written.contains("\"tool\""), "{written}");
+}
+
+/// The tool is kept over a restart, and a name Forager does not know is
+/// refused.
+#[tokio::test]
+async fn the_chosen_tool_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    let (state, refused) = send(&mut sm, set_tool("agy")).await;
+    assert_eq!((&state["tool"], refused), (&json!("agy"), None));
+
+    let mut again = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    let (state, refused) = send(&mut again, set_tool("codex")).await;
+    assert_eq!(
+        (&state["tool"], refused.as_deref()),
+        (&json!("agy"), Some("UNKNOWN_TOOL"))
+    );
+}
+
+/// Consent is for a hive and a tool: another tool asks for it again, and going
+/// back finds the first answer.
+#[tokio::test]
+async fn another_tool_needs_its_own_consent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    let (state, _) = send(&mut sm, consent("claude")).await;
+    assert_eq!(state["setup"]["consent"], "Ok");
+
+    let (state, _) = send(&mut sm, set_tool("agy")).await;
+    assert_ne!(state["setup"]["consent"], "Ok");
+    let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(refused.as_deref(), Some("CONSENT_NEEDED"));
+
+    let (state, _) = send(&mut sm, consent("agy")).await;
+    assert_eq!(state["setup"]["consent"], "Ok");
+    let (state, _) = send(&mut sm, set_tool("claude")).await;
+    assert_eq!(state["setup"]["consent"], "Ok");
+}
+
+/// Each tool keeps the model and effort chosen for it, and Claude Code's stay
+/// where they were in the settings file.
+#[tokio::test]
+async fn each_tool_keeps_its_own_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    send(&mut sm, set_model("claude-opus-5-5")).await;
+    let (state, _) = send(&mut sm, set_tool("agy")).await;
+    assert_eq!(state.get("relay_model"), None);
+    let (state, _) = send(&mut sm, set_model("gemini-helium-high")).await;
+    assert_eq!(state["relay_model"]["model"], "gemini-helium-high");
+    let (state, _) = send(&mut sm, set_tool("claude")).await;
+    assert_eq!(state["relay_model"]["model"], "claude-opus-5-5");
+
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let written: Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(written["relay_models"]["bees"]["model"], "claude-opus-5-5");
+}
+
+/// A contributor who lends agy does not need Claude Code.
+#[tokio::test]
+async fn agy_starts_without_a_claude_code_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    let mut sm = service(fake.clone(), dir.path(), false).await;
+    join(&mut sm, "bees").await;
+    send(&mut sm, consent("claude")).await;
+    let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(refused.as_deref(), Some("SETUP_INCOMPLETE"));
+
+    send(&mut sm, set_tool("agy")).await;
+    send(&mut sm, consent("agy")).await;
+    let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(refused, None);
+    assert!(fake.is_relay_started());
+}
+
+/// A running relay goes on with its tool, so the tool cannot change under it.
+#[tokio::test]
+async fn the_tool_cannot_change_while_a_relay_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    send(&mut sm, consent("claude")).await;
+    send(&mut sm, json!({"type": "Start"})).await;
+    let (state, refused) = send(&mut sm, set_tool("agy")).await;
+    assert_eq!(refused.as_deref(), Some("TOOL_WHILE_RUNNING"));
+    assert_eq!(state["tool"], "claude");
+
+    send(&mut sm, json!({"type": "Quit", "finish_first": false})).await;
+    let (state, refused) = send(&mut sm, set_tool("agy")).await;
+    assert_eq!((&state["tool"], refused), (&json!("agy"), None));
+}
+
+/// The other relays run Claude Code, so they wait for it to be the tool.
+#[tokio::test]
+async fn named_relays_need_claude_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    send(&mut sm, set_tool("agy")).await;
+    send(&mut sm, consent("agy")).await;
+    let add =
+        json!({"type": "AddRelay", "name": "second", "model": "claude-opus-5-5", "effort": "high"});
+    for command in [add, json!({"type": "Start", "relay": "second"})] {
+        let (_, refused) = send(&mut sm, command).await;
+        assert_eq!(refused.as_deref(), Some("TOOL_NOT_FOR_NAMED_RELAYS"));
+    }
+}
+
+/// An agy relay that is not signed in gives no quota reading. It is kept, held,
+/// so the contributor can sign in inside its container, and works once a
+/// reading comes.
+#[tokio::test]
+async fn an_agy_relay_waits_for_its_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    fake.set_late_reading(
+        std::time::Duration::from_secs(3600),
+        serde_json::from_value(json!({"source": "automatic", "left_percent": 80})).unwrap(),
+    );
+    let mut sm = service(fake.clone(), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    send(&mut sm, set_tool("agy")).await;
+    send(&mut sm, consent("agy")).await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(refused, None);
+    assert_eq!(state["mode"], "NeedsAttention");
+    assert!(
+        state["reason"]["AgySignInNeeded"].is_object(),
+        "{}",
+        state["reason"]
+    );
+    assert_eq!(
+        fake.get_relay_status().status,
+        "draining",
+        "it takes no task meanwhile"
+    );
+}

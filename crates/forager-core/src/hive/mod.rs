@@ -231,6 +231,25 @@ pub trait Hive: Send + Sync {
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError>;
 
+    /// [`Hive::relay_start`] for the AI tool `tool`, one of
+    /// [`crate::join::TOOLS`]. The default can start only Claude Code.
+    fn relay_start_with_tool(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+    ) -> Result<(), HiveError> {
+        if tool == crate::join::DEFAULT_TOOL {
+            return self.relay_start(profile, reserve_percent, role, model);
+        }
+        Err(HiveError::CapabilityMissing {
+            capability: "relay_tool".to_string(),
+            fallback: "choose Claude Code as the AI tool".to_string(),
+        })
+    }
+
     /// Get the status of the relay saved as `name` (the profile it runs
     /// for, or a named relay).
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;

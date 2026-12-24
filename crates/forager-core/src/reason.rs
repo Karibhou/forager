@@ -18,6 +18,10 @@ pub enum Reason {
     QuotaReserveReached { action: String },
     /// Quota cannot be measured; not starting work.
     QuotaUnmeasurable { action: String },
+    /// agy is not signed in, or its usage has not been read yet. hivectl
+    /// cannot tell the two apart. The relay runs and takes no task, so the
+    /// contributor can sign in inside its container.
+    AgySignInNeeded { action: String },
     /// Login expired (GitHub or AI tool).
     LoginExpired { which: LoginType, action: String },
     /// Model not accepted by the hive.
@@ -89,6 +93,7 @@ impl Reason {
             Reason::HandedBack { .. } => "HANDED_BACK",
             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
+            Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
             Reason::LoginExpired { .. } => "LOGIN_EXPIRED",
             Reason::ModelNotAccepted { .. } => "MODEL_NOT_ACCEPTED",
             Reason::HiveTooOld { .. } => "HIVE_TOO_OLD",
@@ -115,6 +120,7 @@ impl Reason {
             Reason::HandedBack { .. } => "Paused too long; the task was handed back to the hive",
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
+            Reason::AgySignInNeeded { .. } => "Waiting for agy to be signed in",
             Reason::LoginExpired { which, .. } => match which {
                 LoginType::Github => "GitHub login expired",
                 LoginType::Claude => "Claude Code login expired",
@@ -157,6 +163,7 @@ impl Reason {
             Reason::HandedBack { action } => Some(action),
             Reason::QuotaReserveReached { action } => Some(action),
             Reason::QuotaUnmeasurable { action } => Some(action),
+            Reason::AgySignInNeeded { action } => Some(action),
             Reason::LoginExpired { action, .. } => Some(action),
             Reason::ModelNotAccepted { action } => Some(action),
             Reason::HiveTooOld { action } => Some(action),
@@ -207,6 +214,13 @@ impl Reason {
     pub fn quota_unmeasurable() -> Self {
         Reason::QuotaUnmeasurable {
             action: "Use an AI tool with measurable quota, or check your subscription".to_string(),
+        }
+    }
+
+    /// Create an AgySignInNeeded reason with default action.
+    pub fn agy_sign_in_needed() -> Self {
+        Reason::AgySignInNeeded {
+            action: "Follow the steps on the Status page".to_string(),
         }
     }
 

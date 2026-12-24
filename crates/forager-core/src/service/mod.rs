@@ -60,6 +60,9 @@ pub enum ServiceCommand {
         model: String,
         effort: String,
     },
+    SetTool {
+        tool: String,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -183,6 +186,7 @@ impl From<Command> for ServiceCommand {
             Command::SetModel { hive, model, effort } => {
                 ServiceCommand::SetModel { hive, model, effort }
             }
+            Command::SetTool { tool } => ServiceCommand::SetTool { tool },
             Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

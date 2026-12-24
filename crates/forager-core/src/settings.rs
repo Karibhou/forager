@@ -13,6 +13,12 @@ pub struct Settings {
     /// Percentage of AI quota to reserve for the user (0-100).
     pub quota_reserve_percent: u8,
 
+    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. Not written
+    /// while it is the default, so the file stays as it was before there was
+    /// a choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+
     /// Consent records: "hive/tool" -> given.
     #[serde(default)]
     pub consent_records: HashMap<String, bool>,
@@ -30,7 +36,9 @@ pub struct Settings {
     /// The model and effort each relay is started with: relay name (the
     /// hivectl profile or named relay it runs for) -> the two values, saved
     /// together. A relay without an entry is started with none, and runs
-    /// what its hivectl profile saves or the AI tool's defaults.
+    /// what its hivectl profile saves or the AI tool's defaults. These are
+    /// Claude Code's; another tool's are kept under "relay/tool", so going
+    /// back to a tool finds its choice again.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_models: HashMap<String, SavedModel>,
 
@@ -128,6 +136,29 @@ impl Settings {
         }
     }
 
+    /// The AI tool Forager lends. A name in the settings file that Forager
+    /// does not know counts as none chosen.
+    pub fn tool(&self) -> &str {
+        self.tool
+            .as_deref()
+            .filter(|tool| crate::join::TOOLS.contains(tool))
+            .unwrap_or(crate::join::DEFAULT_TOOL)
+    }
+
+    /// Choose the AI tool Forager lends.
+    pub fn set_tool(&mut self, tool: &str) {
+        self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string());
+    }
+
+    /// Where the model and effort of `relay` are kept for the chosen tool. A
+    /// relay's name has no "/" in it.
+    fn model_key(&self, relay: &str) -> String {
+        match self.tool() {
+            crate::join::DEFAULT_TOOL => relay.to_string(),
+            tool => format!("{relay}/{tool}"),
+        }
+    }
+
     /// Check if consent was given for a hive and tool.
     pub fn has_consent(&self, hive: &str, tool: &str) -> bool {
         self.consent_records.get(&format!("{}/{}", hive, tool)).copied().unwrap_or(false)
@@ -153,17 +184,18 @@ impl Settings {
     }
 
     /// The model and effort the relay saved as `relay` is started with, if
-    /// a choice is saved for it.
+    /// a choice is saved for it and the chosen AI tool.
     pub fn relay_model(&self, relay: &str) -> Option<&SavedModel> {
-        self.relay_models.get(relay)
+        self.relay_models.get(&self.model_key(relay))
     }
 
     /// Save the model and effort the relay saved as `relay` is started
-    /// with; `None` goes back to none saved.
+    /// with under the chosen AI tool; `None` goes back to none saved.
     pub fn set_relay_model(&mut self, relay: &str, model: Option<SavedModel>) {
+        let key = self.model_key(relay);
         match model {
-            Some(model) => self.relay_models.insert(relay.to_string(), model),
-            None => self.relay_models.remove(relay),
+            Some(model) => self.relay_models.insert(key, model),
+            None => self.relay_models.remove(&key),
         };
     }
 }

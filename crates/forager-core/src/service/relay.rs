@@ -83,6 +83,8 @@ pub struct Relay {
     profile: String,
     /// The agent role the relay asked its hive for when it started, if any.
     role: Option<String>,
+    /// The AI tool the relay runs, one of [`crate::join::TOOLS`].
+    tool: String,
     /// The model and effort the relay was started with, if it was given any
     /// and Forager started it itself.
     model: Option<crate::settings::SavedModel>,
@@ -106,16 +108,18 @@ pub struct Relay {
 impl Relay {
     /// A relay Forager will supervise for `profile`, judging the quota
     /// against `reserve_percent` held back. `role` is the agent role it
-    /// asked its hive for, if any.
+    /// asked its hive for, if any, and `tool` the AI tool it runs.
     fn new(
         capabilities: &Capabilities,
         profile: &str,
         reserve_percent: u8,
         role: Option<&str>,
+        tool: &str,
     ) -> Self {
         Relay {
             profile: profile.to_string(),
             role: role.map(str::to_string),
+            tool: tool.to_string(),
             model: None,
             reserve_percent: reserve_percent.min(100),
             held_for_quota: false,
@@ -136,7 +140,10 @@ impl Relay {
     /// Forager's hold, which the poll releases once the quota allows a
     /// task again; anything else is the contributor's "no new tasks", or a
     /// quit that finishes first, kept as a drain the contributor can
-    /// release.
+    /// release. An `adopted` agy relay without a quota reading is kept, as
+    /// one just started is: it may still wait for its sign-in, which is
+    /// made inside its container. [`Relay::supervise`] drains it when it is
+    /// not held yet.
     fn first_observation(
         &mut self,
         hive: &dyn Hive,
@@ -158,14 +165,15 @@ impl Relay {
             return Err(self.stop_reason(hive, Reason::runtime_missing(), status.quota.as_ref()));
         }
         if !self.quota_is_readable(&status) {
-            if adopted {
+            if !adopted {
+                status = self.first_reading(hive, status)?;
+            } else if self.tool != crate::join::AGY_TOOL {
                 return Err(self.stop_reason(
                     hive,
                     Reason::quota_unmeasurable(),
                     status.quota.as_ref(),
                 ));
             }
-            status = self.first_reading(hive, status)?;
         }
         match self.supervise(hive, status) {
             Poll::Running(observation) => Ok(observation),
@@ -213,6 +221,24 @@ impl Relay {
         role: Option<&str>,
         model: Option<crate::hive::RelayModel<'_>>,
     ) -> Result<(Relay, Observation), Reason> {
+        let tool = crate::join::DEFAULT_TOOL;
+        Self::start_with_tool(hive, capabilities, profile, reserve_percent, role, tool, model)
+    }
+
+    /// [`Relay::start_with_model`] for a relay that runs the AI tool `tool`.
+    ///
+    /// agy is signed in inside the relay's container, so a relay of it that
+    /// gives no quota reading is not stopped: it is kept, drained, and takes
+    /// its first task once a reading comes.
+    pub fn start_with_tool(
+        hive: &dyn Hive,
+        capabilities: &Capabilities,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<crate::hive::RelayModel<'_>>,
+    ) -> Result<(Relay, Observation), Reason> {
         if !capabilities.hivectl_relay_control {
             return Err(Reason::feature_missing("relay_control"));
         }
@@ -220,7 +246,8 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        if let Err(e) = hive.relay_start(profile, reserve_percent, role, model) {
+        if let Err(e) = hive.relay_start_with_tool(profile, reserve_percent, role, tool, model)
+        {
             // hivectl starts the relay under a detached supervisor, which
             // keeps bringing it up after hivectl stopped waiting or was
             // killed. Stop it, so no relay runs that Forager does not
@@ -232,7 +259,7 @@ impl Relay {
             }
             return Err(start_failure(&e, role));
         }
-        let mut relay = Relay::new(capabilities, profile, reserve_percent, role);
+        let mut relay = Relay::new(capabilities, profile, reserve_percent, role, tool);
         relay.model = model.map(|given| crate::settings::SavedModel {
             model: given.model.to_string(),
             effort: given.effort.to_string(),
@@ -257,17 +284,20 @@ impl Relay {
     /// adopted or stopped. A relay that is found but cannot be supervised —
     /// a hive below the version floor, a status that cannot be read on the
     /// first observation, outside a container, quota unreadable — is
-    /// stopped, the way a failed start is.
+    /// stopped, the way a failed start is. `tool` is the AI tool Forager
+    /// lends, since hivectl's status does not name the relay's: an agy relay
+    /// whose quota is unreadable is kept, held, until it is signed in.
     pub fn adopt(
         hive: &dyn Hive,
         capabilities: &Capabilities,
         profile: &str,
         reserve_percent: u8,
+        tool: &str,
     ) -> Result<Option<(Relay, Observation)>, Reason> {
         if !relay_runs_for(capabilities, hive, profile) {
             return Ok(None);
         }
-        adopt_profile(hive, capabilities, profile, reserve_percent).map(Some)
+        adopt_profile(hive, capabilities, profile, reserve_percent, tool).map(Some)
     }
 
     /// Whether the relay is held by the contributor's drain.
@@ -354,6 +384,11 @@ impl Relay {
                 return Ok(status);
             }
         }
+        if self.tool == crate::join::AGY_TOOL {
+            // Held since the first look: the poll releases it once there is a
+            // reading, which needs the contributor's sign-in.
+            return Ok(status);
+        }
         Err(self.stop_reason(hive, Reason::quota_unmeasurable(), status.quota.as_ref()))
     }
 
@@ -412,6 +447,27 @@ impl Relay {
         let mut observation = observe(status, verdict, now_unix());
         observation.relay.role = self.role.clone();
         observation.relay.model = self.model.clone();
+        if let Some(quota) = &mut observation.quota {
+            if status.quota.as_ref().is_some_and(|read| read.tool.is_none()) {
+                quota.tool = self.tool.clone();
+            }
+        }
+        // For agy a missing reading and an expired login come down to the
+        // same thing to do: sign in inside the container.
+        if self.tool == crate::join::AGY_TOOL
+            && matches!(
+                observation.reason,
+                Some(
+                    Reason::QuotaUnmeasurable { .. }
+                        | Reason::LoginExpired {
+                            which: LoginType::Claude,
+                            ..
+                        }
+                )
+            )
+        {
+            observation.reason = Some(Reason::agy_sign_in_needed());
+        }
         observation
     }
 
@@ -761,10 +817,11 @@ fn adopt_profile(
     capabilities: &Capabilities,
     profile: &str,
     reserve_percent: u8,
+    tool: &str,
 ) -> Result<(Relay, Observation), Reason> {
     // hivectl's listing does not say which role a running relay asked for,
     // so an adopted relay carries none.
-    let mut relay = Relay::new(capabilities, profile, reserve_percent, None);
+    let mut relay = Relay::new(capabilities, profile, reserve_percent, None, tool);
     let version = match hive.hive_version(profile) {
         Ok(version) => version,
         Err(e) => return Err(relay.stop_reason(hive, e.to_reason(), None)),
@@ -804,11 +861,13 @@ pub struct AdoptedRelay {
 /// setup checks say why hivectl is unavailable — so a startup on a host
 /// without hivectl stays quiet rather than asking for attention. Only a
 /// relay that was found but could not be supervised (it was stopped) is an
-/// error the contributor sees.
+/// error the contributor sees. `tool` is the AI tool Forager lends, as for
+/// [`Relay::adopt`].
 pub fn adopt_running(
     hive: &dyn Hive,
     reserve_percent: u8,
     preferred: Option<&str>,
+    tool: &str,
 ) -> Result<Option<AdoptedRelay>, Reason> {
     let capabilities = match hive.capabilities() {
         Ok(capabilities) => capabilities,
@@ -853,7 +912,7 @@ pub fn adopt_running(
         }
     }
     let (relay, observation) =
-        adopt_profile(hive, &capabilities, &profile.name, reserve_percent)?;
+        adopt_profile(hive, &capabilities, &profile.name, reserve_percent, tool)?;
     let hive_ref = HiveRef {
         hub_url: profile.hub.clone(),
         hive_name: profile.name.clone(),
@@ -1127,6 +1186,7 @@ pub fn rfc3339_unix(text: &str) -> Option<u64> {
 mod tests {
     use super::*;
     use crate::hive::fake::FakeHiveClient;
+    use crate::join::{AGY_TOOL, DEFAULT_TOOL};
 
     #[test]
     fn rfc3339_times_parse() {
@@ -1548,7 +1608,7 @@ mod tests {
         hive.start_relay_externally("test-hive");
         let caps = hive.capabilities().unwrap();
 
-        let (mut relay, observation) = Relay::adopt(&hive, &caps, "test-hive", 20)
+        let (mut relay, observation) = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL)
             .unwrap()
             .expect("the running relay is adopted");
         assert_eq!(relay.profile(), "test-hive");
@@ -1569,13 +1629,13 @@ mod tests {
 
         // No relay runs for the profile.
         assert!(matches!(
-            Relay::adopt(&hive, &caps, "test-hive", 20),
+            Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL),
             Ok(None)
         ));
         // No relay runs for a profile that is not even joined.
         hive.start_relay_externally("other-hive");
         assert!(matches!(
-            Relay::adopt(&hive, &caps, "test-hive", 20),
+            Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL),
             Ok(None)
         ));
     }
@@ -1591,7 +1651,7 @@ mod tests {
         // supervised nor stopped, so nothing is adopted and an older
         // installation keeps its behavior.
         assert!(matches!(
-            Relay::adopt(&hive, &caps, "test-hive", 20),
+            Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL),
             Ok(None)
         ));
     }
@@ -1607,7 +1667,7 @@ mod tests {
         hive.set_relay_status(status);
         let caps = hive.capabilities().unwrap();
 
-        let reason = Relay::adopt(&hive, &caps, "test-hive", 20).unwrap_err();
+        let reason = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL).unwrap_err();
         assert_eq!(reason, Reason::runtime_missing());
         assert_eq!(hive.get_relay_status().status, "stopped");
     }
@@ -1616,7 +1676,7 @@ mod tests {
     fn adopt_running_takes_the_first_profile_with_a_relay() {
         let hive = FakeHiveClient::new();
         // Nothing is joined: nothing to adopt.
-        assert!(matches!(adopt_running(&hive, 20, None), Ok(None)));
+        assert!(matches!(adopt_running(&hive, 20, None, DEFAULT_TOOL), Ok(None)));
 
         hive.join("https://hub.example.com", "test-hive").unwrap();
         hive.start_relay_externally("test-hive");
@@ -1624,7 +1684,7 @@ mod tests {
             relay,
             observation,
             hive: hive_ref,
-        } = adopt_running(&hive, 20, None)
+        } = adopt_running(&hive, 20, None, DEFAULT_TOOL)
             .unwrap()
             .expect("the running relay is adopted");
         assert_eq!(relay.profile(), "test-hive");
@@ -1645,7 +1705,7 @@ mod tests {
             "capabilities",
             HiveError::HivectlNotFound("no hivectl".into()),
         );
-        assert!(matches!(adopt_running(&hive, 20, None), Ok(None)));
+        assert!(matches!(adopt_running(&hive, 20, None, DEFAULT_TOOL), Ok(None)));
         hive.clear_fail("capabilities");
         hive.set_fail(
             "joined_hives",
@@ -1655,7 +1715,7 @@ mod tests {
                 stderr: "wedged".into(),
             },
         );
-        assert!(matches!(adopt_running(&hive, 20, None), Ok(None)));
+        assert!(matches!(adopt_running(&hive, 20, None, DEFAULT_TOOL), Ok(None)));
     }
 
     #[test]
@@ -1672,7 +1732,7 @@ mod tests {
             },
         );
         let caps = hive.capabilities().unwrap();
-        assert!(Relay::adopt(&hive, &caps, "test-hive", 20).is_err());
+        assert!(Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL).is_err());
         assert_eq!(hive.get_relay_status().status, "stopped");
     }
 
@@ -1691,7 +1751,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            Relay::adopt(&hive, &caps, "test-hive", 20),
+            Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL),
             Ok(None)
         ));
     }
@@ -1710,7 +1770,7 @@ mod tests {
         hive.set_relay_status(status);
         let caps = hive.capabilities().unwrap();
 
-        let (mut relay, _observation) = Relay::adopt(&hive, &caps, "test-hive", 20)
+        let (mut relay, _observation) = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL)
             .unwrap()
             .expect("the running relay is adopted");
         assert!(
@@ -1730,6 +1790,65 @@ mod tests {
         assert_eq!(hive.get_relay_status().status, "working");
     }
 
+    /// The service may restart while an agy relay still waits for its Google
+    /// sign-in. Both ways to adopt it keep it, drained: stopping it would
+    /// take away the container the contributor signs in in.
+    #[test]
+    fn an_agy_relay_that_waits_for_its_sign_in_is_adopted_and_held() {
+        for at_startup in [true, false] {
+            // Drained by the service that was lost, or not yet.
+            for reported in ["draining", "ready"] {
+                let hive = FakeHiveClient::new();
+                hive.join("https://hub.example.com", "test-hive").unwrap();
+                hive.start_relay_externally("test-hive");
+                let mut status = hive.get_relay_status();
+                let reading = status.quota.take();
+                status.status = reported.to_string();
+                hive.set_relay_status(status);
+
+                let (mut relay, observation) = if at_startup {
+                    let found = adopt_running(&hive, 20, None, AGY_TOOL)
+                        .unwrap()
+                        .expect("the running relay is adopted");
+                    (found.relay, found.observation)
+                } else {
+                    let caps = hive.capabilities().unwrap();
+                    Relay::adopt(&hive, &caps, "test-hive", 20, AGY_TOOL)
+                        .unwrap()
+                        .expect("the running relay is adopted")
+                };
+                assert_eq!(observation.mode, Mode::NeedsAttention);
+                assert_eq!(observation.reason, Some(Reason::agy_sign_in_needed()));
+                assert!(relay.held_for_quota);
+                assert!(!relay.contributor_held());
+                assert_eq!(hive.get_relay_status().status, "draining");
+
+                // Signed in: the poll lets it take a task.
+                let mut status = hive.get_relay_status();
+                status.quota = reading;
+                hive.set_relay_status(status);
+                relay.poll(&hive).unwrap();
+                assert!(!relay.held_for_quota);
+                assert_ne!(hive.get_relay_status().status, "draining");
+            }
+        }
+    }
+
+    #[test]
+    fn a_claude_code_relay_without_a_quota_reading_is_stopped_not_adopted() {
+        let hive = FakeHiveClient::new();
+        hive.join("https://hub.example.com", "test-hive").unwrap();
+        hive.start_relay_externally("test-hive");
+        let mut status = hive.get_relay_status();
+        status.quota = None;
+        hive.set_relay_status(status);
+        let caps = hive.capabilities().unwrap();
+
+        let reason = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL).unwrap_err();
+        assert_eq!(reason, Reason::quota_unmeasurable());
+        assert_eq!(hive.get_relay_status().status, "stopped");
+    }
+
     #[test]
     fn a_drain_with_quota_to_spare_is_adopted_as_the_contributors_choice() {
         let hive = FakeHiveClient::new();
@@ -1742,7 +1861,7 @@ mod tests {
         hive.set_relay_status(status);
         let caps = hive.capabilities().unwrap();
 
-        let (relay, _observation) = Relay::adopt(&hive, &caps, "test-hive", 20)
+        let (relay, _observation) = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL)
             .unwrap()
             .expect("the running relay is adopted");
         assert!(relay.contributor_held());
@@ -1768,7 +1887,7 @@ mod tests {
             relay,
             hive: hive_ref,
             ..
-        } = adopt_running(&hive, 20, Some("beta"))
+        } = adopt_running(&hive, 20, Some("beta"), DEFAULT_TOOL)
             .unwrap()
             .expect("a running relay is adopted");
         assert_eq!(relay.profile(), "beta");
@@ -1798,7 +1917,7 @@ mod tests {
         hive.start_relay_externally("alpha");
         hive.start_relay_externally("beta");
 
-        let AdoptedRelay { relay, .. } = adopt_running(&hive, 20, None)
+        let AdoptedRelay { relay, .. } = adopt_running(&hive, 20, None, DEFAULT_TOOL)
             .unwrap()
             .expect("a running relay is adopted");
         assert_eq!(relay.profile(), "beta");
