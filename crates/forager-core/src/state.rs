@@ -95,6 +95,8 @@ impl Eq for ForagerState {}
 pub enum AfterTask {
     /// Stop every relay and take no more tasks.
     Stop,
+    /// Stop every relay, then end Forager itself.
+    Quit,
 }
 
 /// Operational mode of the service.

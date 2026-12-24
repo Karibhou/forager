@@ -16,6 +16,7 @@ use crate::{
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify, broadcast};
 use tokio::task::JoinHandle;
@@ -42,6 +43,8 @@ pub struct Shared {
     /// every command (a join's recording step included) waits for it, and
     /// windows that only connect do not.
     polling: Mutex<()>,
+    /// Set once the service has begun to end for a quit of Forager.
+    leaving: AtomicBool,
 }
 
 impl Shared {
@@ -237,7 +240,7 @@ impl Shared {
                     }
                     snapshot = Some(state);
                 }
-                notice @ Event::Notice { .. } => {
+                notice @ (Event::Notice { .. } | Event::Exiting) => {
                     let _ = self.events.send(notice);
                 }
                 answer @ Event::Reply(_) => {
@@ -470,6 +473,7 @@ impl ForagerService {
             joining: Mutex::new(()),
             starting: Mutex::new(()),
             polling: Mutex::new(()),
+            leaving: AtomicBool::new(false),
         });
 
         let supervised = shared.clone();
@@ -1823,5 +1827,150 @@ mod tests {
             .is_err_and(|e| e.is::<socket::AlreadyRunning>()));
         ServiceClient::connect(dir.path()).await.unwrap();
         service.shutdown().await.unwrap();
+    }
+
+    /// A service whose window has started a relay, and a window watching it.
+    async fn contributing(
+        dir: &std::path::Path,
+    ) -> (
+        ForagerService,
+        Arc<crate::hive::fake::FakeHiveClient>,
+        ServiceClient,
+    ) {
+        let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir, AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+        settle_startup_adoption(&service).await;
+        for command in [
+            join("test-hive"),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+            Command::GiveConsent {
+                hive: "test-hive".into(),
+                tool: crate::join::DEFAULT_TOOL.into(),
+            },
+            Command::Start { relay: None },
+        ] {
+            client::send_command_in(dir, command).await.unwrap();
+        }
+        assert!(hive.is_relay_started());
+        let watcher = ServiceClient::connect(dir).await.unwrap();
+        (service, hive, watcher)
+    }
+
+    /// Wait until the service has told `watcher` that Forager is quitting and
+    /// closed its connection, and has ended itself.
+    async fn expect_exit(service: &ForagerService, mut watcher: ServiceClient) {
+        timeout(Duration::from_secs(5), async {
+            loop {
+                match watcher.next_event().await.unwrap() {
+                    Some(Event::Exiting) => break,
+                    Some(_) => {}
+                    None => panic!("the connection closed before the window was told"),
+                }
+            }
+            assert!(watcher.next_event().await.unwrap().is_none());
+            service.stopped().await;
+        })
+        .await
+        .expect("the service did not end");
+        service.shutdown_gracefully().await.unwrap();
+    }
+
+    fn exit(finish_first: bool, anyway: bool) -> Command {
+        Command::Exit {
+            finish_first,
+            anyway,
+        }
+    }
+
+    #[tokio::test]
+    async fn quitting_forager_stops_the_relay_tells_the_window_and_ends_the_service() {
+        let dir = tempdir().unwrap();
+        let (service, hive, watcher) = contributing(dir.path()).await;
+
+        let state = client::send_command_in(dir.path(), exit(false, false))
+            .await
+            .unwrap();
+        assert_eq!(state.after_task, None);
+        assert_eq!(hive.get_relay_status().status, "stopped");
+        expect_exit(&service, watcher).await;
+        assert!(!dir.path().join("socket").exists());
+        assert!(!dir.path().join("token").exists());
+
+        // Forager opened again starts a service of its own.
+        let again = start_in(dir.path()).await.unwrap();
+        ServiceClient::connect(dir.path()).await.unwrap();
+        again.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn quitting_forager_is_refused_while_the_relay_does_not_stop() {
+        let dir = tempdir().unwrap();
+        let (service, hive, watcher) = contributing(dir.path()).await;
+        hive.set_fail(
+            "relay_stop",
+            crate::hive::HiveError::Other("hivectl refused".into()),
+        );
+
+        let error = client::send_command_in(dir.path(), exit(false, false))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The relay could not be stopped; it may still take work (RELAY_STOP_FAILED)"
+        );
+        // The service, and its watch over the relay, go on.
+        assert!(!service.shared.leaving.load(Ordering::Relaxed));
+        ServiceClient::connect(dir.path()).await.unwrap();
+
+        // The contributor quits anyway.
+        client::send_command_in(dir.path(), exit(false, true))
+            .await
+            .unwrap();
+        expect_exit(&service, watcher).await;
+    }
+
+    #[tokio::test]
+    async fn quitting_forager_after_the_task_ends_the_service_without_a_window() {
+        let dir = tempdir().unwrap();
+        let (service, hive, watcher) = contributing(dir.path()).await;
+        let mut status = hive.get_relay_status();
+        status.status = "working".into();
+        status.current_task = Some(crate::hive::RelayTask {
+            repository: "hivecommons/forager".into(),
+            issue_or_pr: "#70".into(),
+            started_at: "2026-12-17T10:00:00Z".into(),
+            hold_deadline: None,
+        });
+        hive.set_relay_status(status);
+        service.shared.poll_relay().await;
+
+        let state = client::send_command_in(dir.path(), exit(true, false))
+            .await
+            .unwrap();
+        assert_eq!(state.after_task, Some(crate::state::AfterTask::Quit));
+        service.shared.poll_relay().await;
+        assert!(!service.shared.leaving.load(Ordering::Relaxed));
+
+        // The window is closed, and the task ends.
+        drop(watcher);
+        let mut status = hive.get_relay_status();
+        status.current_task = None;
+        hive.set_relay_status(status);
+        service.shared.poll_relay().await;
+        timeout(Duration::from_secs(5), service.stopped())
+            .await
+            .expect("the service did not end");
+        assert_eq!(hive.get_relay_status().status, "stopped");
+        service.shutdown_gracefully().await.unwrap();
     }
 }

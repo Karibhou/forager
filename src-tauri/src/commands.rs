@@ -114,6 +114,25 @@ mod tests {
     }
 
     #[test]
+    fn the_window_ends_only_when_the_service_does() {
+        use forager_core::service::state_machine::ServiceStateMachine;
+        use forager_core::state::AfterTask;
+
+        let ended = ServiceStateMachine::initial_state();
+        let mut waiting = ended.clone();
+        waiting.after_task = Some(AfterTask::Quit);
+        let refused = Err("The relay could not be stopped (RELAY_STOP_FAILED)".to_string());
+        let starting = Err("Try again in a moment. (START_IN_PROGRESS)".to_string());
+
+        assert_eq!(exit_step(&Ok(ended.clone()), false), ExitStep::Leave);
+        assert_eq!(exit_step(&Ok(ended), true), ExitStep::Leave);
+        assert_eq!(exit_step(&Ok(waiting), false), ExitStep::Stay);
+        assert_eq!(exit_step(&refused, false), ExitStep::Stay);
+        assert_eq!(exit_step(&refused, true), ExitStep::EndService);
+        assert_eq!(exit_step(&starting, true), ExitStep::Stay);
+    }
+
+    #[test]
     fn help_window_opens_the_built_help_pages() {
         for page in ["getting-started", "troubleshooting", "permissions"] {
             assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
@@ -541,6 +560,21 @@ pub async fn set_no_new_tasks(
 #[tauri::command]
 pub async fn quit(finish_first: bool, relay: Option<String>) -> Result<ForagerState, String> {
     send_command(Command::Quit { finish_first, relay }).await
+}
+
+/// What this process does after the service answered an `Exit`.
+#[derive(Debug, PartialEq)]
+enum ExitStep {
+    /// Nothing: a task is finished first, or the exit was refused.
+    Stay,
+    /// The service is ending; this process ends too.
+    Leave,
+    /// The service did not take the exit; end it with a signal, then leave.
+    EndService,
+}
+
+fn exit_step(_answer: &Result<ForagerState, String>, _anyway: bool) -> ExitStep {
+    ExitStep::Stay
 }
 
 /// Take back a quit that waits for its task, so Forager takes tasks again.

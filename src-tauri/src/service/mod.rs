@@ -1,6 +1,6 @@
 //! Tauri adapter for the background service.
 
-pub use crate::core::service::{ensure_service_running, get_service_state, send_command};
+pub use crate::core::service::{get_service_state, send_command};
 
 use crate::core::{
     protocol::Event,
@@ -12,7 +12,7 @@ use crate::core::{
     },
 };
 use anyhow::Result;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
@@ -36,6 +36,15 @@ const HEALTHY_CONNECTION: Duration = Duration::from_secs(60);
 /// so repeated crashes back off.
 fn respawn_delay(attempt: u32) -> Duration {
     Duration::from_secs(1u64 << attempt.saturating_sub(1).min(6))
+}
+
+/// Set once the contributor has quit Forager and this process is ending.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// Start the background service unless it runs. Every start in this process
+/// comes through here, so that none brings back a service that was quit.
+pub async fn ensure_service_running() -> Result<()> {
+    anyhow::bail!("not written yet")
 }
 
 /// Start the background service again: the recovery action the tray and
@@ -190,6 +199,15 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn no_service_is_started_after_forager_was_quit() {
+        LEAVING.store(true, Ordering::Relaxed);
+        let error = ensure_service_running().await.unwrap_err();
+        assert_eq!(error.to_string(), "Forager is quitting");
+        let error = restart_service().await.unwrap_err();
+        assert_eq!(error.to_string(), "Forager is quitting");
+    }
 
     #[test]
     fn respawn_delay_doubles_from_one_second() {
