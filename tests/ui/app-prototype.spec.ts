@@ -33,6 +33,14 @@ const PAGES: PrototypePage[] = [
   // To put a new page under test, add its entry at the end of this list.
   // Nothing else in this file changes.
   { file: "app-status.html", sidebar: true, fitsWindow: true },
+  { file: "app-status-working.html", sidebar: true, fitsWindow: true },
+  { file: "app-status-paused.html", sidebar: true, fitsWindow: true },
+  { file: "app-hives.html", sidebar: true, fitsWindow: false },
+  { file: "app-preferences.html", sidebar: true, fitsWindow: false },
+  { file: "app-help.html", sidebar: true, fitsWindow: false },
+  { file: "app-welcome.html", sidebar: false, fitsWindow: true, checkList: true },
+  { file: "app-welcome-needs-sign-in.html", sidebar: false, fitsWindow: true, checkList: true },
+  { file: "app-permissions.html", sidebar: false, fitsWindow: false, alsoAt: PERMISSIONS_WINDOW },
 ];
 
 const SCHEMES = ["light", "dark"] as const;

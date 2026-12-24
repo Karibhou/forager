@@ -191,6 +191,21 @@ pub trait Hive: Send + Sync {
         effort: &str,
     ) -> Result<Admission, HiveError>;
 
+    /// Whether a joined hive accepts each of `models` at `effort`, in the
+    /// order of `models`. `None` stands for a model the hive gave no usable
+    /// answer about. This asks one after the other; a client that can ask
+    /// together does.
+    fn check_models(
+        &self,
+        hive: &str,
+        tool: &str,
+        models: &[&str],
+        effort: &str,
+    ) -> Result<Vec<Option<bool>>, HiveError> {
+        let accepts = |model: &&str| self.check_model(hive, tool, model, effort).ok().map(|a| a.allowed);
+        Ok(models.iter().map(accepts).collect())
+    }
+
     /// Join a hive on a hub, adding it to hivectl's profiles.
     fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError>;
 
@@ -275,6 +290,13 @@ pub trait Hive: Send + Sync {
 
     /// Provide GitHub sign-in token via stdin.
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError>;
+
+    /// Let `how_long` pass before asking the relay again. Blocks the calling
+    /// thread. Here so that a test's fake can count the time instead of
+    /// spending it.
+    fn wait(&self, how_long: std::time::Duration) {
+        std::thread::sleep(how_long);
+    }
 }
 
 /// Errors from hive operations.

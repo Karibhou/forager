@@ -142,7 +142,8 @@ built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
 `app-prototype.spec.ts`,
 `choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
-`light-contrast.spec.ts` and
+`light-contrast.spec.ts`,
+`status-page.spec.ts` and
 `simple-view.spec.ts` — in
 WebKit. `./scripts/build-linux.sh --test` does not run this suite, so a
 change can pass locally and still fail the CI gate.
@@ -285,8 +286,11 @@ hivectl lacks them. Forager codes against
 [the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
 fails safe: with a hivectl that predates the verbs, the first-run hivectl
 check fails and Start stops with "This hivectl cannot start or control relays
-yet", and when the relay's status does not report the quota it stops with
-"Cannot measure quota; not starting work".
+yet", and when the relay's quota cannot be measured it stops with
+"Cannot measure quota; not starting work". A relay's first quota reading
+can arrive a moment after the relay itself, so a first Start waits up to
+20 seconds for it — holding the relay from new work while it waits — and
+stops with that reason only when no reading comes in that time.
 Run `hivectl capabilities` to see which relay verbs your hivectl has;
 [What Forager needs on the host](#what-forager-needs-on-the-host) says where
 to get a hivectl that has them.
@@ -407,6 +411,8 @@ Once you start, the window shows the Simple View: the hive, repository,
 issue or pull request, how long the task has run, its progress, and Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
+The sidebar leads to the hives and opens the Help window; the role, the
+isolation and the quota in words are under "Details".
 
 "Quit Forager", on the same page, stops contributing. It asks first: with a
 task running you choose between finishing that task and handing it back to

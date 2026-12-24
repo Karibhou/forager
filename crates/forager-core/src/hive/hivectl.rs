@@ -29,8 +29,8 @@ const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long `hivectl relay start` may take. hivectl waits up to
 /// `RELAY_START_WAIT` for the relay's first status (on a first run that
 /// covers pulling the contributor image); the call gets a little longer, so
-/// hivectl reports its own outcome before it is killed. Both stay under the
-/// 120 s a window waits for Start (`START_REPLY_TIMEOUT` in
+/// hivectl reports its own outcome before it is killed. Both stay far under
+/// the 300 s a window waits for Start (`START_REPLY_TIMEOUT` in
 /// service/client.rs).
 const RELAY_START_TIMEOUT: Duration = Duration::from_secs(110);
 
@@ -42,6 +42,11 @@ const RELAY_START_WAIT: &str = "100s";
 /// (docs/hive-changes/hivectl-relay-control.md), so a pause that takes
 /// longer is a pause that did not happen: it must not be shown as one.
 const RELAY_PAUSE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a hive has to answer about one of the models Forager offers.
+/// They are asked about together, so the Model list waits no longer than
+/// this for all of them.
+const MODEL_ANSWER_LIMIT: Duration = Duration::from_secs(10);
 
 /// The environment that names Forager as the client a registration is made
 /// through (hivecommons/hive#24544). hivectl reads it when `hives add`
@@ -74,7 +79,7 @@ const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
 /// How long each of the two runtime questions asked before a relay start
 /// may take. A runtime that has not answered by then counts as one that
 /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
-/// together stay under the 120 s a window waits for Start.
+/// together stay far under the 300 s a window waits for Start.
 const RUNTIME_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// How long, after hivectl exits, its pipes may stay open before the output
@@ -553,6 +558,27 @@ impl Hive for HivectlClient {
         let (tool, model, effort) = (tool.to_string(), model.to_string(), effort.to_string());
         http::block_on_http(&profile.hub, move |client| async move {
             client.check_model(&tool, &model, &effort).await
+        })
+    }
+
+    fn check_models(
+        &self,
+        hive: &str,
+        tool: &str,
+        models: &[&str],
+        effort: &str,
+    ) -> Result<Vec<Option<bool>>, HiveError> {
+        // As in `check_model`, but hivectl is asked for the hive's address
+        // once and the hive is asked about every model at the same time.
+        let profile = self
+            .joined_hives()?
+            .into_iter()
+            .find(|j| j.name == hive)
+            .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
+        let models: Vec<String> = models.iter().map(|m| m.to_string()).collect();
+        let (tool, effort) = (tool.to_string(), effort.to_string());
+        http::block_on_http(&profile.hub, move |client| async move {
+            Ok(client.check_models(&tool, &models, &effort, MODEL_ANSWER_LIMIT).await)
         })
     }
 

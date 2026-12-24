@@ -229,8 +229,10 @@ events a command produced, in command order.
 ### Reply timeouts
 
 The window waits 5 s for an ordinary reply, but longer for commands that
-run hivectl: 120 s for `JoinHive` (network registration) and `Start`
-(container launch plus first status read), 30 s for `Pause` (stopping the
+run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
+(container launch, first status read, and up to 20 s for the relay's first
+quota reading — 20 one-second looks, each a hivectl call, with a pause
+asked for and given back at every sixth look), 30 s for `Pause` (stopping the
 task's agent within its ten-second limit), and 120 s for `AddRelay` and
 `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
 first when removing). `JoinHive` and `Start` run off the service's state
@@ -399,7 +401,10 @@ for any other. A value a relay start would refuse, or an effort Forager does
 not offer, is refused when it is saved (`INVALID_MODEL`). The snapshot
 carries the joined hive's saved choice as `relay_model`, left out when there
 is none. Start passes it to `hivectl relay start` beside the role; with
-nothing saved it passes none. A profile that saves its own model or effort
+nothing saved it passes none. The model and effort Forager started the
+running relay with are on its relay view (`relay.model`), left out when it
+was given none and for an adopted relay, so the two differ after a change
+until the next start. A profile that saves its own model or effort
 in hivectl keeps it.
 
 **Timers.** The relay poll runs every 15 s; the update check
