@@ -595,10 +595,14 @@ impl Hive for HivectlClient {
         // is no `hivectl hive …` command (`hive` is an alias of `hives`), so
         // ask the hive's public `GET /api/contribute/status`, whose
         // `api_version` is the contributor protocol version it serves.
-        let profile = self
-            .joined_hives()?
-            .into_iter()
+        // `hive` is what a relay is started as: a hive's name, or the name
+        // of a relay saved for a hive, which hivectl reads in any case.
+        let hives = self.joined_hives()?;
+        let is_relay_of = |j: &&JoinedHive| j.relays.iter().any(|r| r.eq_ignore_ascii_case(hive));
+        let profile = hives
+            .iter()
             .find(|j| j.name == hive)
+            .or_else(|| hives.iter().find(is_relay_of))
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
         http::block_on_http(&profile.hub, |client| async move {
             client.hive_api_version().await
@@ -660,6 +664,11 @@ impl Hive for HivectlClient {
         // code 0 is success. Nothing reads `hives list` back here; a name that
         // was not saved is caught at start time by `named_start_refusal`.
         // hivectl refuses a relay without a backend and a model.
+        // It also refuses one whose backend it has not checked on this
+        // machine, which joining a hive does not do, so ask for that check
+        // first. A check that fails is not reported here: the add then says
+        // why it refuses, and an older hivectl may not have the command.
+        let _ = self.run_checked(&["backends", "check", crate::join::DEFAULT_TOOL, "-o", "json"]);
         // The registration environment names Forager here too.
         let add = [
             "hives",
