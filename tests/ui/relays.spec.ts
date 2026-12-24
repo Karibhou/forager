@@ -195,3 +195,101 @@ test("has no accessibility violations in the dark scheme", async ({ page }) => {
     .analyze();
   expect(contrast.violations).toEqual([]);
 });
+
+// Has the scripted service answer `command` only once `release` is called.
+const hold = (page: Page, command: string) =>
+  page.evaluate((command) => {
+    const { core } = window.__TAURI__;
+    const invoke = core.invoke;
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    core.invoke = async <T>(name: string, args?: Record<string, unknown>): Promise<T> => {
+      if (name === command) await released;
+      return invoke<T>(name, args);
+    };
+    Object.assign(window, { release });
+  }, command);
+const release = (page: Page) =>
+  page.evaluate(() => (window as unknown as { release(): void }).release());
+
+const stop = (page: Page, name: string) =>
+  row(page, name).getByRole("button", { name: "Hand the task back and stop" });
+
+// The page with bees-review at work and the start of `next` under way.
+const openWhileStarting = async (page: Page, next: string) => {
+  await open(page, ["bees-review", next]);
+  await row(page, "bees-review").getByRole("button", { name: "Start" }).click();
+  await expect(page.getByRole("status")).toHaveText("Started bees-review.");
+  await hold(page, "start_contributing");
+  await row(page, next).getByRole("button", { name: "Start" }).click();
+  await expect(page.getByRole("status")).toHaveText(`Starting ${next}…`);
+};
+
+test("a button pressed while another relay starts says to wait, and works afterwards", async ({
+  page,
+}) => {
+  await openWhileStarting(page, "bees-scan");
+  await stop(page, "bees-review").press("Enter");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Forager is still starting bees-scan. Try again when that is done.",
+  );
+  // The line that says what is running stays, and so does the keyboard focus.
+  await expect(page.getByRole("status")).toHaveText("Starting bees-scan…");
+  await expect(stop(page, "bees-review")).toBeFocused();
+
+  await release(page);
+  await expect(page.getByRole("status")).toHaveText("Started bees-scan.");
+  await expect(page.getByRole("alert")).toHaveText("");
+  expect((await calls(page)).filter((call) => call.startsWith("quit"))).toEqual([]);
+
+  await stop(page, "bees-review").press("Enter");
+  await expect(row(page, "bees-review")).toContainText("Not started by Forager");
+});
+
+test("Remove and Add relay say to wait too, inside the window", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 500 });
+  await openWhileStarting(page, "bees-scan");
+  const wait = "Forager is still starting bees-scan. Try again when that is done.";
+  await row(page, "bees-scan").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("alert")).toHaveText(wait);
+  await expect(page.getByRole("alert")).toBeInViewport();
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  // The form is at the end of the page, and the line at its top.
+  await page.getByLabel("Name", { exact: true }).fill("bees-docs");
+  await page.getByRole("button", { name: "Add relay" }).click();
+  await expect(page.getByRole("alert")).toHaveText(wait);
+  await expect(page.getByRole("alert")).toBeInViewport();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("bees-docs");
+
+  await release(page);
+  await expect(page.getByRole("status")).toHaveText("Started bees-scan.");
+  expect((await calls(page)).filter((call) => call.startsWith("add_relay"))).toEqual([]);
+});
+
+test("the wait line makes way for why the start failed", async ({ page }) => {
+  await openWhileStarting(page, "broken");
+  await stop(page, "bees-review").click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Forager is still starting broken. Try again when that is done.",
+  );
+  await release(page);
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not start broken: The relay could not be started",
+  );
+  await expect(page.getByRole("status")).toHaveText("");
+});
+
+test("a button pressed as soon as the page says Started is not lost", async ({ page }) => {
+  await openWhileStarting(page, "bees-scan");
+  // Pressed by the page itself, in the moment the line changes.
+  await stop(page, "bees-review").evaluate((button: HTMLElement) => {
+    const status = document.getElementById("status")!;
+    new MutationObserver(() => {
+      if (status.textContent === "Started bees-scan.") button.click();
+    }).observe(status, { childList: true });
+  });
+  await release(page);
+  await expect(row(page, "bees-scan")).toContainText("Working");
+  await expect(row(page, "bees-review")).toContainText("Not started by Forager");
+});
