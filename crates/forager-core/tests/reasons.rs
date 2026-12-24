@@ -198,3 +198,13 @@ fn a_refused_role_names_the_role_and_who_can_fix_it() {
         assert!(action.contains("owner"), "{why:?}: {action}");
     }
 }
+
+#[test]
+fn lending_paused_after_restart_names_the_button_that_resumes_it() {
+    // The Status page's button, by its name. The sentence is on the Choose a
+    // hive page and in a notification too, so it names the page.
+    assert_eq!(
+        Reason::lending_paused_after_restart().action(),
+        Some("Choose Resume lending on the Status page"),
+    );
+}

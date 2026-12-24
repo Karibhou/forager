@@ -378,7 +378,7 @@ impl Reason {
     /// Create a LendingPausedAfterRestart reason with default action.
     pub fn lending_paused_after_restart() -> Self {
         Reason::LendingPausedAfterRestart {
-            action: "Click Start to resume lending".to_string(),
+            action: "Choose Resume lending on the Status page".to_string(),
         }
     }
 

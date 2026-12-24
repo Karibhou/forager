@@ -202,6 +202,12 @@ test("while a task runs the banner has it, and the cards have the usage, hive an
   await expect(page.locator('dd[data-field="quota"]')).toBeVisible();
 });
 
+test("the AI tool has the name contributors know it by, not the service's", async ({ page }) => {
+  await open(page, { ...waiting, quota: { ...working.quota, tool: "claude" } });
+  await expect(page.locator("#usage-title")).toHaveText("Claude Code usage");
+  await expect(page.locator('dd[data-field="tool"]')).toHaveText("Claude Code");
+});
+
 test("the page shows no usage, tool or task it was not told about", async ({ page }) => {
   await open(page, { ...waiting, quota: null, relay_model: null });
   await expect(page.locator("#state-label")).toHaveText("Idle");

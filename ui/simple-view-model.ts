@@ -172,7 +172,12 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
       label: "Progress",
       value: task ? (task.progress ?? "No progress reported yet") : "—",
     },
-    { key: "tool", label: "AI tool", value: state.quota?.tool ?? "—" },
+    {
+      key: "tool",
+      label: "AI tool",
+      // agy waits for its sign-in without a reading.
+      value: state.quota?.tool ?? (state.tool === "agy" ? "agy" : "—"),
+    },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
     { key: "quota", label: "Quota", value: quotaText(state.quota) },
   ];
@@ -206,6 +211,14 @@ export function whyLine(state: SimpleState): string {
     default:
       return "";
   }
+}
+
+/// `state` with the AI tool named as contributors know it. The service names
+/// it as hivectl does: "claude" is Claude Code.
+export function withToolName(state: SimpleState): SimpleState {
+  const { quota } = state;
+  if (quota?.tool !== "claude") return state;
+  return { ...state, quota: { ...quota, tool: "Claude Code" } };
 }
 
 /// What to say to a screen reader when the state changes: nothing for a

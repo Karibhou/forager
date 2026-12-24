@@ -219,7 +219,7 @@ When you start work, Forager passes the reserve to the relay
 (`hivectl relay start --quota-reserve 20`) and keeps watching the quota
 reading itself. Once the quota left reaches the reserve, the task that is
 running finishes, no new task starts, and work resumes after the quota
-resets. The Simple View shows where you stand — `58% left · stops at your
+resets. The Status page shows where you stand — `58% left · stops at your
 20% reserve`. When the relay reports a reserve of its own, the larger of
 the two holds; and when the quota cannot be read at all, Forager refuses to
 start work rather than spend quota it cannot measure.
@@ -415,7 +415,7 @@ and
 
 ## Seeing what Forager is doing
 
-Once you start, the window shows the Simple View: the hive, repository,
+Once you start, the window shows the Status page: the hive, repository,
 issue or pull request, how long the task has run, its progress, and Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
