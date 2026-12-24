@@ -346,7 +346,9 @@ them, a relay left running is neither adopted nor stopped.
 "Before you start", choose **Run more than one relay**. The "Your relays"
 screen lists every relay of the hive with its role, state and task. Add a
 relay there with its own name, role, model and effort, then press Start on
-its row; Pause, Stop and Remove act on that relay alone. The name keeps the
+its row; Pause, Resume, Stop and Remove act on that relay alone. While it has
+a task, you can let it finish the task and then stop, or hand the task back
+and stop now. The name keeps the
 relay's files, its container and its place on the hive apart from the
 others. hivectl keeps the relay's model and effort, and Forager keeps its
 role, so to change one of them, remove the relay and add it again. The quota

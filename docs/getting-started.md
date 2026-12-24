@@ -126,8 +126,10 @@ The **Your relays** screen lists the hive's own relay and the ones you
 added, each with its role, state and task. To add one, give it a name, a
 model and effort, and an agent role if you want one, then choose **Add
 relay**. Adding does not start it: choose **Start** on its row. You can
-pause and stop each relay on its own, and remove one that is not running. To
-change a relay's role, model or effort, remove it and add it again.
+pause, resume and stop each relay on its own, and remove one that is not
+running. While a relay has a task, choose **Finish the task, then stop** or
+**Hand the task back and stop**. To change a relay's role, model or effort,
+remove it and add it again.
 
 A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
