@@ -27,7 +27,8 @@ let connected = false;
 let joined: JoinedHive[] = [];
 // One request at a time: a start takes a while, and the service refuses
 // other changes meanwhile. Buttons stay enabled, so none loses the focus.
-let busy = false;
+// While a request runs this is what it does, such as "starting scan".
+let busy: string | null = null;
 // What the list shows, so it is rebuilt only when that changes.
 let shown = "";
 // The hive the Model list and the rules under the form are for.
@@ -45,6 +46,19 @@ const say = (text: string): void => {
 const fail = (text: string): void => {
   byId("error").textContent = text;
 };
+
+const waitText = (doing: string): string =>
+  `Forager is still ${doing}. Try again when that is done.`;
+
+// Whether another request still runs. Then the press that asks does nothing,
+// and the page says so, beside the line that says what is running.
+function mustWait(): boolean {
+  if (busy === null) return false;
+  fail(waitText(busy));
+  // The line is at the top of the page, and the button may be far below it.
+  byId("error").scrollIntoView({ block: "nearest" });
+  return true;
+}
 
 // What Forager is doing, at the foot of the sidebar, in the words and the shape
 // the Status page has for it.
@@ -214,37 +228,41 @@ async function showRules(hive: string): Promise<void> {
   await asked;
 }
 
-// Run one request and show what came of it. Says whether it went through.
+// Run one request and show what came of it. Says whether it went through. The
+// outcome is said last, when the list shows it and the next press counts.
 async function run(
   doing: string,
   done: string,
   failed: string,
   request: () => Promise<RelaysPageState>,
 ): Promise<boolean> {
-  if (busy) return false;
-  busy = true;
+  if (mustWait()) return false;
+  // "Starting scan…" is "starting scan" inside a sentence.
+  const now = doing.charAt(0).toLowerCase() + doing.slice(1).replace("…", "");
+  busy = now;
   fail("");
   say(doing);
-  let ok = true;
+  let problem: string | null = null;
   try {
     state = await request();
-    say(done);
   } catch (err) {
-    ok = false;
-    say("");
-    fail(`${failed}: ${err}`);
+    problem = `${failed}: ${err}`;
     // A request that failed may have changed the state too.
     state = await invoke<RelaysPageState>("get_state").catch(() => state);
   }
   await refreshJoined();
-  busy = false;
+  busy = null;
   render();
-  return ok;
+  say(problem === null ? done : "");
+  if (problem !== null) fail(problem);
+  // What a press was told meanwhile is no longer true.
+  else if (byId("error").textContent === waitText(now)) fail("");
+  return problem === null;
 }
 
 function act(action: RelayAction, relay: string): void {
   if (action === "remove") {
-    if (!busy) askRemove(relay);
+    if (!mustWait()) askRemove(relay);
     return;
   }
   const send = (command: string, args = {}) => invoke<RelaysPageState>(command, { relay, ...args });
