@@ -4,7 +4,7 @@
 
 import { relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
-import type { RelayState } from "./relay-status.ts";
+import type { QuotaView, RelayState, RelaysState } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
 
@@ -18,16 +18,8 @@ export interface TaskView {
   progress: string | null;
 }
 
-export interface QuotaView {
-  tool: string;
-  percent_remaining: number;
-  reserve_percent: number;
-  window_reset_seconds: number | null;
-}
-
 /// The part of the service's state the Simple View reads.
-export interface SimpleState extends RelayState {
-  hive: { hive_name: string } | null;
+export interface SimpleState extends RelaysState {
   task: TaskView | null;
   quota: QuotaView | null;
 }

@@ -4,7 +4,7 @@ use super::{
     ServiceCommand,
     client::{self, ServiceClient},
     socket::{self, ServiceSocket, SocketConfig},
-    state_machine::{ServiceStateMachine, StartPlan, start_relay},
+    state_machine::{ServiceStateMachine, StartPlan, named_start_refusal, start_relay},
 };
 use crate::{
     hive::{HiveError, hivectl::HivectlClient},
@@ -57,7 +57,8 @@ impl Shared {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 return self.join(hub, address, hive).await;
             }
-            ServiceCommand::Start => return self.start().await,
+            ServiceCommand::Start => return self.start(None).await,
+            ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
             other => other,
         };
         let _not_while_polling = self.polling.lock().await;
@@ -80,12 +81,12 @@ impl Shared {
     /// window waits for an ordinary reply, so it runs without the state
     /// lock, the way joins do: other windows keep their answers, and the
     /// outcome is recorded when hivectl is done.
-    async fn start(self: &Arc<Self>) -> Event {
+    async fn start(self: &Arc<Self>, named: Option<String>) -> Event {
         // A window may disappear while hivectl is running. The service must
-        // still record the launch and clear relay_starting even if the caller
+        // still record the launch and clear the starting marker even if the caller
         // drops its request future.
         let shared = Arc::clone(self);
-        match tokio::spawn(async move { shared.start_and_publish().await }).await {
+        match tokio::spawn(async move { shared.start_and_publish(named).await }).await {
             Ok(event) => event,
             Err(e) => Event::Error {
                 code: "RELAY_START_FAILED".into(),
@@ -94,12 +95,16 @@ impl Shared {
         }
     }
 
-    async fn start_and_publish(&self) -> Event {
+    async fn start_and_publish(&self, named: Option<String>) -> Event {
         let _one_at_a_time = self.starting.lock().await;
-        let plan = {
+        let (plan, hive) = {
             let _not_while_polling = self.polling.lock().await;
             let mut sm = self.state_machine.lock().await;
-            sm.begin_start().await
+            let plan = match named.as_deref() {
+                Some(name) => sm.begin_start_named(name).await,
+                None => sm.begin_start().await,
+            };
+            (plan, sm.joined_hive_name())
         };
         let started = match plan {
             StartPlan::Done(events) => {
@@ -112,7 +117,28 @@ impl Shared {
                 reserve,
                 role,
                 model,
-            } => start_relay(client, profile, reserve, role, model).await,
+            } => {
+                // A named start must not reach another hive's profile.
+                let refusal = match (named.as_ref(), hive) {
+                    (Some(_), Some(hive)) => {
+                        let check = client.clone();
+                        let name = profile.clone();
+                        tokio::task::spawn_blocking(move || {
+                            named_start_refusal(check.as_ref(), &hive, &name)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Some(e.to_string()))
+                    }
+                    _ => None,
+                };
+                if let Some(text) = refusal {
+                    let _not_while_polling = self.polling.lock().await;
+                    let mut sm = self.state_machine.lock().await;
+                    let events = sm.abort_start("NOT_A_RELAY", text);
+                    return self.publish(&sm, events);
+                }
+                start_relay(client, profile, reserve, role, model).await
+            }
         };
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
@@ -1141,7 +1167,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.setup.prerequisites, passed_checks());
 
-        let error = client::send_command_in(dir.path(), Command::Start)
+        let error = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap_err();
         assert!(error.to_string().contains("CONSENT_NEEDED"));
@@ -1170,7 +1196,7 @@ mod tests {
         .await
         .unwrap();
 
-        let error = client::send_command_in(dir.path(), Command::Start)
+        let error = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap_err();
         assert_eq!(
@@ -1181,7 +1207,7 @@ mod tests {
 
         let state = client::send_command_in(dir.path(), ready).await.unwrap();
         assert_eq!(state.setup.consent, CheckResult::Ok);
-        let started = client::send_command_in(dir.path(), Command::Start)
+        let started = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap();
         assert!(started.relay.is_some());
@@ -1221,7 +1247,7 @@ mod tests {
                 model: "claude-opus-5-5".into(),
                 effort: "high".into(),
             },
-            Command::Start,
+            Command::Start { relay: None },
         ] {
             client::send_command_in(dir.path(), command).await.unwrap();
         }
@@ -1268,7 +1294,7 @@ mod tests {
         )
         .await
         .unwrap();
-        client::send_command_in(dir.path(), Command::Start)
+        client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap();
         assert!(hive.is_relay_started());
@@ -1466,7 +1492,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let started = client::send_command_in(dir.path(), Command::Start)
+        let started = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap();
         assert!(started.relay.is_some());
