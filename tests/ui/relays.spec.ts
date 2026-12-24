@@ -170,11 +170,27 @@ test("without a chosen hive the page says to choose one", async ({ page }) => {
   await expect(page.locator("#add-section")).toBeHidden();
 });
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`has no accessibility violations in the ${colorScheme} scheme`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    await open(page, ["bees-scan"]);
-    await expect(row(page, "bees-scan")).toBeVisible();
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  });
-}
+test("has no accessibility violations in the light scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page, ["bees-scan"]);
+  await expect(row(page, "bees-scan")).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test("has no accessibility violations in the dark scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, ["bees-scan"]);
+  await expect(row(page, "bees-scan")).toBeVisible();
+  // Contrast is measured apart, as in dark-contrast.spec.ts: axe takes a page
+  // without a background to be white, so the colour the browser paints is
+  // named, and it misreads the browser's own dark button face, so buttons are
+  // left out of that rule only.
+  await page.addStyleTag({ content: ":root { background-color: Canvas; }" });
+  const others = await new AxeBuilder({ page }).disableRules(["color-contrast"]).analyze();
+  expect(others.violations).toEqual([]);
+  const contrast = await new AxeBuilder({ page })
+    .withRules(["color-contrast"])
+    .exclude("button")
+    .analyze();
+  expect(contrast.violations).toEqual([]);
+});
