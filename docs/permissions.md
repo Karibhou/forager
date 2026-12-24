@@ -124,7 +124,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** ipc
 
-**Reason:** Forager can start its background service at login. Inside the Flatpak sandbox it can neither write the session's autostart directory (its own config directory is private to the app) nor name a binary path the host could run, so it asks the Background portal instead: the portal runs on the host, writes the autostart entry there itself, and builds its Exec from the command Forager hands it, so the entry works outside the sandbox. Outside the Flatpak (a build run directly from the repository), Forager writes the standard XDG autostart entry itself. There is no in-app control for start-at-login yet — no Settings screen exists yet.
+**Reason:** Forager can start its background service at login. Inside the Flatpak sandbox it can neither write the session's autostart directory (its own config directory is private to the app) nor name a binary path the host could run, so it asks the Background portal instead: the portal runs on the host, writes the autostart entry there itself, and builds its Exec from the command Forager hands it, so the entry works outside the sandbox. Outside the Flatpak (a build run directly from the repository), Forager writes the standard XDG autostart entry itself. There is no in-app control for start-at-login yet: the Preferences page does not have one.
 
 **Details:**
 - Talks to org.freedesktop.portal.Background on the session bus, to ask for the login entry
