@@ -469,9 +469,6 @@ impl HivectlClient {
         // for. They are checked first, so a refused one starts nothing.
         // Without them none of the three is added, except that a tool other
         // than hivectl's default always has to be named.
-        if tool != crate::join::DEFAULT_TOOL {
-            self.refuse_another_saved_tool(profile, tool)?;
-        }
         if model.is_some() || tool != crate::join::DEFAULT_TOOL {
             env.push((AGENT_BACKEND_ENV, tool));
         }
@@ -484,6 +481,7 @@ impl HivectlClient {
             env.push((AGENT_MODEL_ENV, model));
             env.push((AGENT_EFFORT_ENV, effort));
         }
+        self.refuse_another_saved_tool(profile, tool)?;
         // hivectl picks Docker whenever a `docker` program is installed.
         // Where Docker's daemon does not answer and Podman can run
         // containers, that start fails on a host whose setup check passed,
@@ -514,9 +512,18 @@ impl HivectlClient {
     /// Refuse to start `profile` with `tool` when hivectl has another AI
     /// tool saved for it. The saved one would win over the one Forager gives,
     /// and the relay would run a tool the contributor did not agree to.
+    /// Claude Code is hivectl's default, so it still starts when the list
+    /// cannot be read.
     fn refuse_another_saved_tool(&self, profile: &str, tool: &str) -> Result<(), HiveError> {
         let args = ["hives", "list"];
-        let listed: Value = self.run_json(&args)?;
+        let listed: Value = match self.run_json(&args) {
+            Ok(listed) => listed,
+            Err(e) if tool == crate::join::DEFAULT_TOOL => {
+                tracing::warn!("could not read which AI tool hivectl has saved: {e}");
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
         let rows = listed.get("hives").unwrap_or(&listed);
         let saved = rows
             .as_array()
@@ -528,11 +535,16 @@ impl HivectlClient {
         if saved.is_empty() || saved == tool {
             return Ok(());
         }
+        let fix = if crate::join::TOOLS.contains(&saved) {
+            format!("Choose {saved} in Forager, or add the hive again without a tool")
+        } else {
+            "Add the hive again without a tool".to_string()
+        };
         Err(HiveError::HivectlFailed {
             command: "hivectl relay start".to_string(),
             code: 1,
             stderr: format!(
-                "Error: hivectl has the AI tool {saved} saved for {profile}, so it cannot run {tool}. Choose {saved} in Forager, or add the hive again without a tool"
+                "Error: hivectl has the AI tool {saved} saved for {profile}, so it cannot run {tool}. {fix}"
             ),
         })
     }
@@ -1854,14 +1866,20 @@ mod tests {
     /// contributor agreed to.
     #[cfg(unix)]
     #[test]
-    fn an_agy_relay_start_is_refused_when_the_profile_saves_another_tool() {
-        let path = tool_recording_hivectl("start-agy-refused", "claude");
-        let refused = client_for(path.clone())
-            .relay_start_with_tool("bees", 20, None, "agy", None)
-            .unwrap_err()
-            .to_string();
-        assert!(refused.contains("hivectl has the AI tool claude saved for bees"), "{refused}");
-        assert!(!std::path::Path::new(&format!("{path}.env")).exists());
+    fn a_relay_start_is_refused_when_the_profile_saves_another_tool() {
+        for (tool, saved) in [("agy", "claude"), ("claude", "agy"), ("claude", "codex")] {
+            let path = tool_recording_hivectl(&format!("start-{tool}-not-{saved}"), saved);
+            let refused = client_for(path.clone())
+                .relay_start_with_tool("bees", 20, None, tool, None)
+                .unwrap_err()
+                .to_string();
+            let why = format!("hivectl has the AI tool {saved} saved for bees");
+            assert!(refused.contains(&why), "{refused}");
+            // Only a tool Forager can lend is offered as the way out.
+            let offered = refused.contains(&format!("Choose {saved} in Forager"));
+            assert_eq!(offered, saved != "codex", "{refused}");
+            assert!(!std::path::Path::new(&format!("{path}.env")).exists());
+        }
     }
 
     /// hivectl refuses these characters in the model a profile saves, but

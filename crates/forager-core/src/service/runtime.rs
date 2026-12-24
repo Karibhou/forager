@@ -204,7 +204,7 @@ impl Shared {
         // while it runs sees the adopted relay instead of starting beside
         // it.
         let _one_at_a_time = self.starting.lock().await;
-        let ((client, reserve), preferred, left) = {
+        let ((client, reserve, tool), preferred, left) = {
             let mut sm = self.state_machine.lock().await;
             let Some(taken) = sm.begin_adopt() else {
                 return;
@@ -223,7 +223,7 @@ impl Shared {
             self.state_machine.lock().await.set_left_running(still);
         }
         let found = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
+            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
         })
         .await;
         let _not_while_polling = self.polling.lock().await;

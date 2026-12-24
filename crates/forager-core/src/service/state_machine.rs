@@ -267,7 +267,8 @@ pub(super) async fn start_relay(
         // the service that started it, or one started with hivectl by hand
         // — is adopted rather than doubled, so no second relay takes tasks
         // beside the first.
-        if let Some(adopted) = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve)? {
+        let running = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve, &tool)?;
+        if let Some(adopted) = running {
             return Ok(adopted);
         }
         let model = model.as_ref().map(|saved| crate::hive::RelayModel {
@@ -983,7 +984,6 @@ impl ServiceStateMachine {
     async fn install_relay(&mut self, mut relay: Relay, observation: Observation) {
         // The reserve may have changed while the relay started.
         relay.set_reserve_percent(self.settings.quota_reserve_percent);
-        relay.set_tool(self.settings.tool());
         let drained = relay.contributor_held() && !relay.is_paused();
         self.relay = Some(relay);
         self.quitting = false;
@@ -1070,14 +1070,17 @@ impl ServiceStateMachine {
     /// does wait for it, so a quit or "no new tasks" is not overridden by
     /// the adopted relay. A Start waits for it in the service runtime, so
     /// it sees the adopted relay instead of starting a second one beside
-    /// it. Nothing is taken when a relay is supervised already.
-    pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8)> {
+    /// it. Returns the client, the quota reserve and the AI tool, which
+    /// cannot change meanwhile. Nothing is taken when a relay is supervised
+    /// already.
+    pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8, String)> {
         if self.relay.is_some() || self.starting.is_some() {
             return None;
         }
         let client = self.hive_client.clone()?;
         self.starting = Some(StartKind::Own);
-        Some((client, self.settings.quota_reserve_percent))
+        let tool = self.settings.tool().to_string();
+        Some((client, self.settings.quota_reserve_percent, tool))
     }
 
     /// Whether the service was asked to stop while this machine could not
@@ -3939,10 +3942,10 @@ mod tests {
     }
 
     async fn adopt_at_startup(sm: &mut ServiceStateMachine) -> Vec<Event> {
-        let (client, reserve) = sm.begin_adopt().expect("a hive client to adopt with");
+        let (client, reserve, tool) = sm.begin_adopt().expect("a hive client to adopt with");
         let preferred = sm.joined_hive_name();
         let adopted = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
+            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
         })
         .await;
         sm.finish_adopt(adopted).await
@@ -4006,7 +4009,7 @@ mod tests {
         // The adoption is under way when the service is asked to stop.
         // The quit a graceful shutdown sends first is refused by the
         // adoption's own window...
-        let (client, reserve) = sm.begin_adopt().expect("a hive client to adopt with");
+        let (client, reserve, tool) = sm.begin_adopt().expect("a hive client to adopt with");
         let quit = sm
             .handle_command(ServiceCommand::Quit { finish_first: false })
             .await
@@ -4015,7 +4018,7 @@ mod tests {
         // ...so the signal itself must stop the relay the adoption finds.
         tx.send(()).unwrap();
         let adopted = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, None)
+            relay::adopt_running(client.as_ref(), reserve, None, &tool)
         })
         .await;
         sm.finish_adopt(adopted).await;
@@ -4104,7 +4107,7 @@ mod tests {
         let mut sm = ready_machine().with_hive(fake.clone());
         orphaned_relay(&fake);
 
-        let (client, reserve) = sm.begin_adopt().unwrap();
+        let (client, reserve, tool) = sm.begin_adopt().unwrap();
         // Adoption is under way, outside the lock.
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
             .await
@@ -4115,7 +4118,7 @@ mod tests {
         assert!(sm.begin_adopt().is_none());
 
         let adopted = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, None)
+            relay::adopt_running(client.as_ref(), reserve, None, &tool)
         })
         .await;
         sm.finish_adopt(adopted).await;
