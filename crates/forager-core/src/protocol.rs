@@ -92,11 +92,17 @@ pub enum Command {
     },
     /// Save a second, named relay for the joined hive (hivectl `hives add
     /// <hive> --relay <name>`), with its own role. Start it afterwards with
-    /// `Start` naming it.
+    /// `Start` naming it. hivectl saves the model and effort with the
+    /// relay; with neither (an older window sends none) the relay gets the
+    /// ones saved for the joined hive's own.
     AddRelay {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        model: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        effort: String,
     },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay { name: String },
@@ -225,6 +231,7 @@ mod tests {
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
+            relay_roles: Default::default(),
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -384,6 +391,8 @@ mod tests {
         let cmd = Command::AddRelay {
             name: "bees-review".to_string(),
             role: Some("reviewer".to_string()),
+            model: "claude-opus-5-5".to_string(),
+            effort: "high".to_string(),
         };
         let line = cmd.to_line().unwrap();
         assert_eq!(Command::from_line(&line).unwrap(), cmd);
@@ -391,7 +400,9 @@ mod tests {
             Command::from_line(r#"{"type":"AddRelay","name":"bees-review"}"#).unwrap(),
             Command::AddRelay {
                 name: "bees-review".to_string(),
-                role: None
+                role: None,
+                model: String::new(),
+                effort: String::new(),
             }
         );
         let cmd = Command::RemoveRelay {

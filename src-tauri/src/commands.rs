@@ -543,10 +543,22 @@ pub async fn quit(finish_first: bool, relay: Option<String>) -> Result<ForagerSt
     send_command(Command::Quit { finish_first, relay }).await
 }
 
-/// Save a second, named relay for the joined hive, with its own role.
+/// Save a second, named relay for the joined hive, with its own role, model
+/// and effort.
 #[tauri::command]
-pub async fn add_relay(name: String, role: Option<String>) -> Result<ForagerState, String> {
-    send_command(Command::AddRelay { name, role }).await
+pub async fn add_relay(
+    name: String,
+    role: Option<String>,
+    model: String,
+    effort: String,
+) -> Result<ForagerState, String> {
+    send_command(Command::AddRelay {
+        name,
+        role,
+        model,
+        effort,
+    })
+    .await
 }
 
 /// Remove the relay saved as `name`, stopping it first if Forager runs it.

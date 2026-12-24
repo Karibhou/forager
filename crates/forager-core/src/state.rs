@@ -2,6 +2,7 @@
 
 use crate::reason::Reason;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::time::Instant;
 
 /// The single snapshot the service owns and streams to the window.
@@ -65,6 +66,12 @@ pub struct ForagerState {
     /// hive's own relay, whose row this list repeats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relays: Vec<RelaySummary>,
+    /// The agent role saved for each relay, by relay name: what a relay
+    /// asks its hive for the next time it starts. Unlike `relays`, it also
+    /// covers named relays that are not running. A relay without a role has
+    /// no entry.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_roles: HashMap<String, String>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

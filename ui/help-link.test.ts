@@ -17,6 +17,7 @@ const WITH_HELP = [
   "choose-hive.html",
   "consent.html",
   "permissions.html",
+  "relays.html",
 ];
 
 const SIDEBAR = /<header class="sidebar">[\s\S]*?<\/header>/;

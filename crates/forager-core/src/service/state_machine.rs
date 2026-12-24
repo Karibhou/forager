@@ -435,6 +435,7 @@ impl ServiceStateMachine {
         // window says how stale that is once checks fail again, not how
         // long this run has been up.
         self.state.update_check_last_ok = self.settings.update_check_last_ok;
+        self.state.relay_roles = self.settings.relay_roles.clone();
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
         self.settings_file = Some(path);
@@ -471,6 +472,7 @@ impl ServiceStateMachine {
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
+            relay_roles: Default::default(),
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -560,8 +562,13 @@ impl ServiceStateMachine {
             ServiceCommand::SetRoleNamed { name, role } => {
                 self.handle_set_role_named(&name, role).await?;
             }
-            ServiceCommand::AddRelay { name, role } => {
-                self.handle_add_relay(name, role).await?;
+            ServiceCommand::AddRelay {
+                name,
+                role,
+                model,
+                effort,
+            } => {
+                self.handle_add_relay(name, role, model, effort).await?;
             }
             ServiceCommand::RemoveRelay { name } => {
                 self.handle_remove_relay(name).await?;
@@ -2262,9 +2269,17 @@ impl ServiceStateMachine {
     }
 
     /// Save a second, named relay for the joined hive (hivectl `hives add
-    /// <hive> --relay <name>`), with its own role. Starting it is a Start
-    /// naming it.
-    async fn handle_add_relay(&mut self, name: String, role: Option<String>) -> Result<()> {
+    /// <hive> --relay <name>`), with its own role, model and effort.
+    /// Without a model and effort it gets the ones saved for the hive's own
+    /// relay. hivectl keeps them with the relay, so they are not saved in
+    /// Forager's settings as well. Starting it is a Start naming it.
+    async fn handle_add_relay(
+        &mut self,
+        name: String,
+        role: Option<String>,
+        model: String,
+        effort: String,
+    ) -> Result<()> {
         let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) else {
             self.outbox.push(Event::Error {
                 code: "NO_HIVE".to_string(),
@@ -2315,6 +2330,26 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         };
+        let model = match crate::settings::checked_model(&model, &effort) {
+            Ok(Some(model)) => model,
+            Ok(None) => match self.settings.relay_model(&hive).cloned() {
+                Some(model) => model,
+                None => {
+                    self.outbox.push(Event::Error {
+                        code: "MODEL_REQUIRED".to_string(),
+                        text: "Choose a model and effort for the relay".to_string(),
+                    });
+                    return Ok(());
+                }
+            },
+            Err(text) => {
+                self.outbox.push(Event::Error {
+                    code: "INVALID_MODEL".to_string(),
+                    text,
+                });
+                return Ok(());
+            }
+        };
         // A name that is a joined hive's profile — the joined hive's own
         // is refused above, so this is another hive's — is refused too:
         // hivectl resolves the profiles before relay names, so the relay
@@ -2353,7 +2388,11 @@ impl ServiceStateMachine {
             }
         }
         let added = tokio::task::spawn_blocking(move || {
-            client.hive_add_relay(&hive, &name).map(|_| name)
+            let given = crate::hive::RelayModel {
+                model: &model.model,
+                effort: &model.effort,
+            };
+            client.hive_add_relay(&hive, &name, given).map(|_| name)
         })
         .await;
         match added {
@@ -2505,7 +2544,9 @@ impl ServiceStateMachine {
             tokio::task::spawn_blocking(move || client.hive_remove_relay(&remove_name)).await;
         match removed {
             Ok(Ok(())) => {
-                self.settings.set_relay_role(&name, None);
+                // `name` has the case hivectl saved it in; the role is kept
+                // under the lowercase name.
+                self.settings.set_relay_role(&name.to_lowercase(), None);
                 self.save_settings()?;
                 self.broadcast_state().await;
             }
@@ -2982,6 +3023,7 @@ impl ServiceStateMachine {
             rows.push(entry.view.clone());
         }
         self.state.relays = rows;
+        self.state.relay_roles = self.settings.relay_roles.clone();
     }
 }
 
@@ -3249,8 +3291,8 @@ mod tests {
         let fake = FakeHiveClient::new();
         fake.join("https://a.example", "alpha").unwrap();
         fake.join("https://b.example", "beta").unwrap();
-        fake.hive_add_relay("alpha", "alpha-scan").unwrap();
-        fake.hive_add_relay("beta", "beta-scan").unwrap();
+        fake.hive_add_relay("alpha", "alpha-scan", SHELL_MODEL).unwrap();
+        fake.hive_add_relay("beta", "beta-scan", SHELL_MODEL).unwrap();
 
         assert!(named_start_refusal(&fake, "alpha", "Alpha-Scan").is_none());
         assert!(named_start_refusal(&fake, "alpha", "beta-scan").is_some());
@@ -3267,12 +3309,12 @@ mod tests {
         fake.join("https://b.example", "beta").unwrap();
         // A relay saved under another hive's profile name — the way a
         // shell can save one, since Forager's own add refuses the name.
-        fake.hive_add_relay("alpha", "beta").unwrap();
+        fake.hive_add_relay("alpha", "beta", SHELL_MODEL).unwrap();
 
         let refusal = named_start_refusal(&fake, "alpha", "beta").unwrap();
         assert!(refusal.contains("profile of the joined hive"), "{refusal}");
         // The joined hive's own profile name is refused the same way.
-        fake.hive_add_relay("alpha", "alpha").unwrap();
+        fake.hive_add_relay("alpha", "alpha", SHELL_MODEL).unwrap();
         assert!(named_start_refusal(&fake, "alpha", "alpha").is_some());
     }
 
@@ -5778,7 +5820,82 @@ mod tests {
         ServiceCommand::AddRelay {
             name: name.into(),
             role: role.map(str::to_string),
+            model: "claude-opus-5-5".into(),
+            effort: "high".into(),
         }
+    }
+
+    /// The model the tests save a relay with outside Forager.
+    const SHELL_MODEL: crate::hive::RelayModel<'static> = crate::hive::RelayModel {
+        model: "claude-opus-5-5",
+        effort: "high",
+    };
+
+    /// hivectl requires a model for a named relay: the add passes on the one
+    /// the window sent, falls back to the hive's own relay's for a window
+    /// that sends none, and is refused when there is neither.
+    #[tokio::test]
+    async fn a_relay_is_added_with_a_model_and_effort() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let without_model = |name: &str| ServiceCommand::AddRelay {
+            name: name.into(),
+            role: None,
+            model: String::new(),
+            effort: String::new(),
+        };
+
+        let events = sm.handle_command(without_model("scan")).await.unwrap();
+        assert!(has_error(&events, "MODEL_REQUIRED"), "{events:?}");
+        assert!(fake.relay_adds().is_empty());
+
+        let events = sm
+            .handle_command(ServiceCommand::AddRelay {
+                name: "scan".into(),
+                role: None,
+                model: "claude-opus-5-5".into(),
+                effort: "turbo".into(),
+            })
+            .await
+            .unwrap();
+        assert!(has_error(&events, "INVALID_MODEL"), "{events:?}");
+        assert!(fake.relay_adds().is_empty());
+
+        sm.handle_command(add_relay("review", None)).await.unwrap();
+        sm.handle_command(set_model("test-hive", "claude-sonnet-5-5", "low"))
+            .await
+            .unwrap();
+        sm.handle_command(without_model("scan")).await.unwrap();
+        assert_eq!(
+            fake.relay_add_models(),
+            [
+                ("claude-opus-5-5".to_string(), "high".to_string()),
+                ("claude-sonnet-5-5".to_string(), "low".to_string()),
+            ]
+        );
+    }
+
+    /// The state names the role of a saved relay before it is started, and
+    /// forgets it with the relay.
+    #[tokio::test]
+    async fn the_state_carries_the_role_of_a_relay_that_is_not_running() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", Some("reviewer")))
+            .await
+            .unwrap();
+        assert!(sm.state.relays.is_empty());
+        assert_eq!(
+            sm.state.relay_roles.get("test-hive-review").map(String::as_str),
+            Some("reviewer")
+        );
+
+        sm.handle_command(ServiceCommand::RemoveRelay {
+            name: "test-hive-review".into(),
+        })
+        .await
+        .unwrap();
+        assert!(sm.state.relay_roles.is_empty());
     }
 
     fn start_named(name: &str) -> ServiceCommand {
@@ -6116,6 +6233,27 @@ mod tests {
         assert!(sm.state.relays.iter().all(|r| r.name != "test-hive-review"));
     }
 
+    /// A relay saved with capitals in a shell is removed under the name
+    /// hivectl has, and its role, kept under the lowercase name, goes too.
+    #[tokio::test]
+    async fn removing_a_relay_saved_with_capitals_takes_its_role_with_it() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        fake.hive_add_relay("test-hive", "Test-Hive-Scan", SHELL_MODEL)
+            .unwrap();
+        sm.settings
+            .set_relay_role("test-hive-scan", Some("scanner".into()));
+
+        sm.handle_command(ServiceCommand::RemoveRelay {
+            name: "Test-Hive-Scan".into(),
+        })
+        .await
+        .unwrap();
+        assert_eq!(fake.relay_removes(), ["Test-Hive-Scan".to_string()]);
+        assert_eq!(sm.settings.relay_role("test-hive-scan"), None);
+        assert!(sm.state.relay_roles.is_empty());
+    }
+
     /// A named relay with a task in flight holds a hive switch back, as the
     /// hive's own relay does.
     #[tokio::test]
@@ -6256,7 +6394,7 @@ mod tests {
         let mut sm = consenting_machine(fake.clone()).await;
         // Saved for the joined hive the way the shell workaround does;
         // Forager's own add refuses the name.
-        fake.hive_add_relay("test-hive", "other-hive").unwrap();
+        fake.hive_add_relay("test-hive", "other-hive", SHELL_MODEL).unwrap();
         fake.add_joined_externally("other-hive", "https://other.example");
 
         let events = sm

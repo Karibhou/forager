@@ -621,10 +621,14 @@ impl Hive for HivectlClient {
         // is no `hivectl hive …` command (`hive` is an alias of `hives`), so
         // ask the hive's public `GET /api/contribute/status`, whose
         // `api_version` is the contributor protocol version it serves.
-        let profile = self
-            .joined_hives()?
-            .into_iter()
+        // `hive` is what a relay is started as: a hive's name, or the name
+        // of a relay saved for a hive, which hivectl reads in any case.
+        let hives = self.joined_hives()?;
+        let is_relay_of = |j: &&JoinedHive| j.relays.iter().any(|r| r.eq_ignore_ascii_case(hive));
+        let profile = hives
+            .iter()
             .find(|j| j.name == hive)
+            .or_else(|| hives.iter().find(is_relay_of))
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
         http::block_on_http(&profile.hub, |client| async move {
             client.hive_api_version().await
@@ -674,14 +678,37 @@ impl Hive for HivectlClient {
         self.run_checked(&["relay", "stop", name, "-o", "json"])
     }
 
-    fn hive_add_relay(&self, hive: &str, name: &str) -> Result<(), HiveError> {
+    fn hive_add_relay(
+        &self,
+        hive: &str,
+        name: &str,
+        model: RelayModel<'_>,
+    ) -> Result<(), HiveError> {
         // `hives add <hive> --relay <name>` saves a second, named relay for
         // a hive that is already joined, the way `hives add <hive> --hub
         // <url>` saves the hive itself. Until it prints a JSON result, exit
         // code 0 is success. Nothing reads `hives list` back here; a name that
         // was not saved is caught at start time by `named_start_refusal`.
+        // hivectl refuses a relay without a backend and a model.
+        // It also refuses one whose backend it has not checked on this
+        // machine, which joining a hive does not do, so ask for that check
+        // first. A check that fails is not reported here: the add then says
+        // why it refuses, and an older hivectl may not have the command.
+        let _ = self.run_checked(&["backends", "check", crate::join::DEFAULT_TOOL, "-o", "json"]);
         // The registration environment names Forager here too.
-        let add = ["hives", "add", hive, "--relay", name];
+        let add = [
+            "hives",
+            "add",
+            hive,
+            "--relay",
+            name,
+            "--backend",
+            crate::join::DEFAULT_TOOL,
+            "--model",
+            model.model,
+            "--effort",
+            model.effort,
+        ];
         self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT)
             .map(|_| ())
     }
@@ -1441,6 +1468,24 @@ mod tests {
         assert_eq!(recorded_role(&path, "bees-review"), "reviewer");
     }
 
+    /// hivectl refuses a named relay without a backend and a model, so the
+    /// add names both, and the effort with them.
+    #[cfg(unix)]
+    #[test]
+    fn adding_a_relay_gives_hivectl_its_backend_model_and_effort() {
+        let path = fake_hivectl("add-relay", r#"echo "$*" > "$0.args""#);
+        let client = client_for(path.clone());
+        let model = RelayModel {
+            model: "claude-opus-5-5",
+            effort: "high",
+        };
+        client.hive_add_relay("bees", "bees-review", model).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
+            "hives add bees --relay bees-review --backend claude --model claude-opus-5-5 --effort high"
+        );
+    }
+
     /// Inside Flatpak the role has to go to `flatpak-spawn` as an `--env=`
     /// argument; the sandbox's own environment does not reach hivectl.
     #[test]
@@ -1778,5 +1823,73 @@ mod tests {
             }
             assert!(!record.exists(), "hivectl was run for the empty {field}");
         }
+    }
+
+    /// A named relay is started under its own name, and the hive whose
+    /// version is checked first is the one it is saved for. The hives'
+    /// addresses are on this machine, where nothing answers, so each error
+    /// says which hive was asked.
+    #[cfg(unix)]
+    #[test]
+    fn the_hive_version_of_a_named_relay_is_asked_of_its_own_hive() {
+        // Rows as `hivectl hives list -o json` prints them. hivectl keeps
+        // the case a relay's name was saved in and does not mind it later.
+        let client = client_for(fake_hivectl(
+            "relay-version",
+            r#"[ "$1 $2" = "hives list" ] || exit 1
+            echo '[
+              {"name":"bees","hub":"wss://127.0.0.1:1/bees/contribute","active":true,
+               "relays":[{"name":"bees-review","backend":"claude","model":"claude-opus-5-5","effort":"high"}]},
+              {"name":"wasps","hub":"wss://127.0.0.1:1/wasps/contribute","active":false,
+               "relays":[{"name":"Wasps-Scan","backend":"claude","model":"claude-opus-5-5","effort":""}]}
+            ]'"#,
+        ));
+        // The hive that was asked, or the error when none was.
+        let asked = |name: &str| match client.hive_version(name) {
+            Err(HiveError::HttpFailed(text)) => ["bees", "wasps"]
+                .into_iter()
+                .find(|hive| text.contains(&format!("https://127.0.0.1:1/{hive}/api/")))
+                .unwrap_or("another address")
+                .to_string(),
+            Err(other) => other.to_string(),
+            Ok(version) => format!("a version nothing answered: {version:?}"),
+        };
+        assert_eq!(
+            ["bees", "bees-review", "wasps-scan", "hornets"].map(asked),
+            [
+                "bees",
+                "bees",
+                "wasps",
+                "other: hornets is not one of your hives in hivectl"
+            ]
+        );
+    }
+
+    /// hivectl refuses a named relay whose backend it has not checked on
+    /// this machine, and joining a hive does not check one. So the add asks
+    /// for that check first.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_is_added_on_a_machine_where_hivectl_has_not_checked_the_backend() {
+        // Refuses the add the way hivectl does, until `backends check` has
+        // recorded the backend.
+        let path = fake_hivectl(
+            "add-relay-unchecked",
+            r#"case "$1 $2" in
+                "backends check") touch "$0.checked-$3" ;;
+                "hives add") [ -e "$0.checked-claude" ] || {
+                    echo "Error: backend \"claude\" has not passed the preflight on this machine; run 'just contribute-check claude' first" >&2
+                    exit 1
+                } ;;
+                *) exit 1 ;;
+            esac"#,
+        );
+        let _ = std::fs::remove_file(format!("{path}.checked-claude"));
+        let model = RelayModel {
+            model: "claude-opus-5-5",
+            effort: "high",
+        };
+        let added = client_for(path).hive_add_relay("bees", "bees-review", model);
+        assert!(added.is_ok(), "the relay was not added: {added:?}");
     }
 }

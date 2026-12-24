@@ -331,25 +331,35 @@ hivectl does not change a relay that is up. A role you save while it runs is
 used the next time the relay starts. A relay Forager adopts after its
 service restarts (see below) also keeps the role it started with; hivectl
 does not report that role, so the window shows the role saved for the hive,
-which is the one the next start asks for. Forager's window has no stop button
-yet; the relay stops when you choose another hive while no task is running,
-or when you log out. If Forager's background service ends *without*
+which is the one the next start asks for. The relay stops when you choose
+"Quit Forager" in the Simple View, when you choose another hive while no task
+is running, or when you log out. If Forager's background service ends *without*
 stopping the relay — it crashed, or it was killed with `kill -9` — hivectl
 keeps the relay going; when the service starts again it adopts that relay
 and supervises it again (it does not adopt the extra named relays below).
-The ordinary exits stop the relay first: Ctrl-C, logging out and a newer
-Forager window taking over all hand the task back and stop it. Adopting
+The ordinary exits stop the relay first: Ctrl-C, logging out, or a newer
+Forager window taking over. Each hands the task back and stops it. Adopting
 needs hivectl's relay control verbs; with an older hivectl that lacks
 them, a relay left running is neither adopted nor stopped.
 
-**The second relay, and any after it.** Forager's background service can
-supervise several relays at once, each with its own role, and its window
-shows one row per relay beside the first
-([#294](https://github.com/hivecommons/forager/issues/294) tracks the
-window controls for adding and starting them). Until those land, run the
-others with hivectl in a terminal; a relay started there keeps running
-under hivectl's own supervisor. Each one needs its own name, which keeps
-its files, its container and its place on the hive apart from the first:
+**The second relay, and any after it.** On the "Choose a hive" screen, under
+"Before you start", choose **Run more than one relay**. The "Your relays"
+screen lists every relay of the hive with its role, state and task. Add a
+relay there with its own name, role, model and effort, then press Start on
+its row; Pause, Resume, Stop and Remove act on that relay alone. While it has
+a task, you can let it finish the task and then stop, or hand the task back
+and stop now. The name keeps the
+relay's files, its container and its place on the hive apart from the
+others. hivectl keeps the relay's model and effort, and Forager keeps its
+role, so to change one of them, remove the relay and add it again. The quota
+reserve is one setting for all your relays: they share one AI account, and
+each is held at the same threshold. "Quit Forager", logging out and choosing
+another hive stop every relay Forager supervises, not only the hive's own.
+
+You can also run the others with hivectl in a terminal; a relay started
+there keeps running under hivectl's own supervisor. The "Your relays" screen
+lists it as "Not started by Forager", and Start there makes Forager
+supervise it, in the role it already has:
 
 ```sh
 # Save a second relay for a hive you have already joined in Forager.
