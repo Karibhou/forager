@@ -11,7 +11,9 @@
   <url type="homepage">https://github.com/hivecommons/forager</url>
   <url type="bugtracker">https://github.com/hivecommons/forager/issues</url>
   <url type="help">https://github.com/hivecommons/forager/blob/main/docs/getting-started.md</url>
-  <developer_name>Hive Commons</developer_name>
+  <developer id="io.github.hivecommons">
+    <name>Hive Commons</name>
+  </developer>
   <project_license>Apache-2.0</project_license>
   <provides>
     <binary>forager</binary>
@@ -24,7 +26,9 @@
   </screenshots>
   <releases>
     <release version="0.1.0" date="2026-12-16">
-      <description>First release of Forager. Contribute your AI subscription quota to shared development hives: the app picks up tasks in the background, runs them, and opens pull requests under your GitHub identity — no terminal needed. Quota reserve, pause, and safe quitting are built in.</description>
+      <description>
+        <p>First release of Forager. Contribute your AI subscription quota to shared development hives: the app picks up tasks in the background, runs them, and opens pull requests under your GitHub identity — no terminal needed. Quota reserve, pause, and safe quitting are built in.</p>
+      </description>
     </release>
   </releases>
   <content_rating type="oars-1.1">
