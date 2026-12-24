@@ -90,13 +90,16 @@ In short:
    `https://raw.githubusercontent.com/hivecommons/forager/v0.1.0/flatpak/screenshots/simple-view.png`,
    so the committed `flatpak/screenshots/simple-view.png` must be inside
    the tagged tree — an image in a git repository must be linked from a
-   tag or a commit, not a branch. Capture it with the
+   tag or a commit, not a branch. The file is in the repository, so any
+   tag cut from `main` carries it. If the Simple View has changed since it
+   was captured, refresh it before tagging with the
    [Screenshot capture](../.github/workflows/screenshot.yml) workflow (or
    `npm run build && node scripts/capture-screenshot.mjs` locally): it
    renders the Simple View in headless WebKit with the scripted running
    task of the test suite, so it needs no hive or relay. Take
-   `simple-view.png` from the workflow artifact, commit it at that path,
-   and confirm every `<url>` and the screenshot link in
+   `simple-view.png` from the workflow artifact and commit it at that
+   path. Once the tag is pushed, confirm every `<url>` and the screenshot
+   link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
    resolve before going further.
 3. Render the submission from that tag:

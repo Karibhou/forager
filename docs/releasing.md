@@ -94,9 +94,9 @@ enough; an entry without a description ships an empty "What's New".
 
 For the metainfo's screenshot link to resolve, the tagged tree must also
 contain `flatpak/screenshots/simple-view.png`: the metainfo links it from
-the release tag. Until the first Flathub submission that file is not in the
-repository yet — see [flathub.md](flathub.md) for how to capture and commit
-it, and when to refresh it.
+the release tag. The file is in the repository; if the Simple View has
+changed since it was captured, refresh it before tagging, as described in
+[flathub.md](flathub.md).
 
 ```sh
 git switch main
