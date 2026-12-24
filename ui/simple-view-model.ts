@@ -131,6 +131,21 @@ export function roleText(state: SimpleState): string | null {
     : `${running} (none from the next start)`;
 }
 
+/// The model and effort on the AI tool card. A running relay keeps what it was
+/// started with, so a choice saved since then is named as the next start's.
+/// With no relay running, or one that was given none, it is the saved choice.
+/// Null when there is neither.
+export function modelText(state: SimpleState): string | null {
+  const next = state.relay_model ?? null;
+  const running = relayRunning(state) ? (state.relay?.model ?? null) : null;
+  if (!running) return next ? `Chosen: ${next.model} · effort ${next.effort}` : null;
+  const now = `Started with ${running.model} · effort ${running.effort}`;
+  if (!next || (next.model === running.model && next.effort === running.effort)) return now;
+  const effort = `effort ${next.effort}`;
+  const change = next.model === running.model ? effort : `${next.model} · ${effort}`;
+  return `${now} (${change} from the next start)`;
+}
+
 /// The Simple View's rows, in the order of the mock-up. `sinceSnapshot` is
 /// how many seconds have passed since the state arrived, so the running
 /// time keeps counting between snapshots.
