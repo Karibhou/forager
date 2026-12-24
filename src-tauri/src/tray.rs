@@ -11,7 +11,7 @@ use forager_core::status::{self, ICON_SIZE, StatusKind};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Manager, WebviewUrl, Wry};
 use tauri_plugin_notification::NotificationExt;
 use tracing::{info, warn};
 
@@ -25,7 +25,11 @@ const NO_TRAY_ENV: &str = "FORAGER_NO_TRAY";
 const MENU_STATUS: &str = "status";
 const MENU_OPEN: &str = "open";
 const MENU_RESTART: &str = "restart-service";
+const MENU_QUIT: &str = "quit-forager";
 const MENU_HIDE: &str = "hide-status-icon";
+
+/// The Status page with its "Quit Forager?" dialog open.
+const QUIT_PAGE: &str = "simple-view.html#quit";
 
 /// The status surfaces of this window process, kept as app state.
 #[derive(Default)]
@@ -201,7 +205,7 @@ fn icon(kind: StatusKind) -> Image<'static> {
 
 /// The tray menu from top to bottom: each item's id, its words, and whether
 /// it can be chosen when the icon appears.
-fn menu_items() -> [(&'static str, &'static str, bool); 4] {
+fn menu_items() -> [(&'static str, &'static str, bool); 5] {
     [
         (MENU_STATUS, "Forager", false),
         (MENU_OPEN, "Open Forager", true),
@@ -211,14 +215,16 @@ fn menu_items() -> [(&'static str, &'static str, bool); 4] {
         // Closes this window process only; the background service, and any
         // task, keep running.
         (MENU_HIDE, "Hide status icon", true),
+        // Ends everything, after asking in the window.
+        (MENU_QUIT, "Quit Forager", true),
     ]
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
-    let [summary, open, restart, hide] = menu_items()
+    let [summary, open, restart, hide, quit] = menu_items()
         .map(|(id, text, enabled)| MenuItem::with_id(app, id, text, enabled, None::<&str>));
     let (summary, restart) = (summary?, restart?);
-    let menu = Menu::with_items(app, &[&summary, &open?, &restart, &hide?])?;
+    let menu = Menu::with_items(app, &[&summary, &open?, &restart, &hide?, &quit?])?;
     let icon = TrayIconBuilder::with_id("forager-status")
         .icon(icon(StatusKind::Idle))
         .tooltip("Forager")
@@ -233,6 +239,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
                         warn!("Could not restart the background service: {}", e);
                     }
                 });
+            } else if event.id() == MENU_QUIT {
+                ask_to_quit(app);
             } else if event.id() == MENU_HIDE {
                 app.exit(0);
             }
@@ -245,7 +253,30 @@ fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
 /// single-instance plugin: a second launch lands here, in the first
 /// process, instead of adding a second tray icon.
 pub fn open_window(app: &AppHandle) {
+    open_window_at(app, None);
+}
+
+/// Ask in the window whether to quit Forager: only there is room to choose
+/// what happens to a running task, and to say why a quit was refused.
+fn ask_to_quit(app: &AppHandle) {
+    open_window_at(app, Some(QUIT_PAGE));
+}
+
+/// Show the main window, at `page` when one is given.
+fn open_window_at(app: &AppHandle, page: Option<&str>) {
+    if crate::service::leaving() {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
+        if let Some(page) = page {
+            let shown = window
+                .url()
+                .and_then(|url| url.join(page).map_err(tauri::Error::InvalidUrl))
+                .and_then(|url| window.navigate(url));
+            if let Err(e) = shown {
+                warn!("Could not show {} in the Forager window: {}", page, e);
+            }
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -254,7 +285,11 @@ pub fn open_window(app: &AppHandle) {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") else {
         return;
     };
-    match crate::commands::main_window(app, config).and_then(|builder| builder.build()) {
+    let mut config = config.clone();
+    if let Some(page) = page {
+        config.url = WebviewUrl::App(page.into());
+    }
+    match crate::commands::main_window(app, &config).and_then(|builder| builder.build()) {
         Ok(window) => {
             let title = app
                 .try_state::<StatusSurfaces>()

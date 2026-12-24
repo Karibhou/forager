@@ -9,13 +9,15 @@ import {
   modeLabel,
   modelText,
   pauseControl,
+  quitProblem,
   relayRunning,
   statusKind,
+  taskRunning,
   whyLine,
   windowTitle,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
-import { failureText, relayRows } from "./relay-status.ts";
+import { failureText, quitBlocked, relayRows } from "./relay-status.ts";
 import { invoke, listen } from "./tauri.ts";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -92,15 +94,82 @@ function renderTool(): void {
   byId("model-line").textContent = model ?? "";
 }
 
-// The quit dialog's choices: with a task running, finish it first or hand
-// it back now; with none there is nothing to choose, so one Quit. They
+// The stop dialog's choices: with a task running, finish it first or hand
+// it back now; with none there is nothing to choose, so one Stop. They
 // follow the state, so a dialog left open stays true.
-function renderQuit(): void {
+function renderStop(): void {
   const running = state !== null && state.task !== null;
+  byId("stop-task-note").hidden = !running;
+  byId("stop-finish").hidden = !running;
+  byId("stop-hand-back").hidden = !running;
+  byId("stop-now").hidden = running;
+}
+
+// Why the last try to quit Forager failed, until the dialog is opened again.
+let quitFailure: string | null = null;
+let quitting = false;
+
+// The quit dialog follows the state too, a lost connection included. Quitting
+// anyway is offered once Forager cannot quit as asked.
+function renderQuit(): void {
+  const running = state !== null && taskRunning(state);
+  const waiting = state?.after_task === "Quit";
+  const lost = byId("state").dataset.kind === "disconnected";
+  const problem =
+    quitFailure ??
+    (state === null
+      ? lost
+        ? "it cannot reach its background service, which stops the relay"
+        : null
+      : quitBlocked(state)
+        ? "a relay did not stop"
+        : null);
   byId("quit-task-note").hidden = !running;
-  byId("quit-finish").hidden = !running;
+  byId("quit-finish").hidden = !running || waiting;
   byId("quit-hand-back").hidden = !running;
-  byId("quit-now").hidden = running;
+  byId("quit-now").hidden = running || state === null;
+  byId("quit-anyway").hidden = problem === null;
+  byId("quit-problem").textContent = problem === null ? "" : quitProblem(problem, state);
+  byId("quit-busy").textContent = quitting ? "Stopping the relay. This can take a minute." : "";
+  for (const button of byId("quit").querySelectorAll("button")) button.disabled = quitting;
+}
+
+function openQuit(): void {
+  if (!quitting) quitFailure = null;
+  renderQuit();
+  const dialog = byId<HTMLDialogElement>("quit");
+  if (!dialog.open) dialog.showModal();
+}
+
+// "Quit Forager" on the other pages and in the tray menu opens this page at
+// #quit. The hash goes at once, so that the next time is a change again.
+function openQuitAtHash(): void {
+  if (window.location.hash !== "#quit") return;
+  history.replaceState(null, "", window.location.pathname);
+  byId<HTMLDialogElement>("stop-dialog").close();
+  openQuit();
+}
+
+// Quit Forager. When it works at once, the app closes this window. When a task
+// is finished first, the page says so. When it fails, the dialog says why.
+async function quitForager(finishFirst: boolean, anyway: boolean): Promise<void> {
+  quitting = true;
+  quitFailure = null;
+  renderQuit();
+  try {
+    const next = await invoke<SimpleState>("quit_forager", { finishFirst, anyway });
+    if (next.after_task !== "Quit") return;
+    quitting = false;
+    byId<HTMLDialogElement>("quit").close();
+    receive(next);
+  } catch (err) {
+    quitting = false;
+    quitFailure = String(err);
+    const now = await invoke<SimpleState>("get_state").catch(() => null);
+    if (now) receive(now);
+    renderQuit();
+    byId("quit-cancel").focus();
+  }
 }
 
 function render(): void {
@@ -128,7 +197,7 @@ function render(): void {
   button.classList.toggle("btn-primary", pause.label === "Resume");
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
-  // Without a running relay there is nothing to finish and nothing to quit.
+  // Without a running relay there is nothing to finish and nothing to stop.
   // While a stop waits for its task the switch cannot change anything.
   checkbox.disabled = state.mode === "Paused" || !relayRunning(state) || Boolean(state.after_task);
   checkbox.checked = state.mode === "Draining";
@@ -139,15 +208,17 @@ function render(): void {
   keep.hidden = !state.after_task;
   if (keep.hidden && focused === keep) button.focus();
 
-  const quit = byId<HTMLButtonElement>("btn-quit");
-  quit.disabled = !relayRunning(state);
+  const stop = byId<HTMLButtonElement>("btn-stop");
+  // A quit that waits stops the relay too, and stopping it now would quit.
+  stop.disabled = !relayRunning(state) || state.after_task === "Quit";
   const choose = byId<HTMLAnchorElement>("choose-hive-link");
   choose.textContent = relayRunning(state) ? "Choose another" : "Choose a hive";
   // The relay stopped while one of these four controls had the keyboard
   // focus. The focus goes to the "Choose a hive" link, the way to Start,
   // instead of being lost. While a relay runs the focus is never moved.
-  if (!relayRunning(state) && [button, checkbox, keep, quit].some((el) => el === focused))
+  if (!relayRunning(state) && [button, checkbox, keep, stop].some((el) => el === focused))
     choose.focus();
+  renderStop();
   renderQuit();
 
   const action = byId<HTMLAnchorElement>("attention-action");
@@ -212,6 +283,7 @@ function showDisconnected(message: string): void {
   document.title = "Forager — Not connected";
   byId("connection-error").textContent = message;
   byId<HTMLButtonElement>("btn-restart-service").hidden = false;
+  renderQuit();
 }
 
 // The service connection was lost: what was shown is no longer known, so it
@@ -242,7 +314,7 @@ function disconnect(): void {
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.checked = false;
   checkbox.disabled = true;
-  byId<HTMLButtonElement>("btn-quit").disabled = true;
+  byId<HTMLButtonElement>("btn-stop").disabled = true;
   byId("btn-keep").hidden = true;
   showDisconnected(
     "Forager lost its connection to the background service and is trying to start it again. This window updates again when the service is back.",
@@ -294,19 +366,37 @@ document.addEventListener("DOMContentLoaded", async () => {
     await send("set_no_new_tasks", { enabled: checkbox.checked });
     checkbox.checked = state?.mode === "Draining";
   });
-  // Quit asks first. The dialog is modal: the browser keeps the keyboard
+  // Stop asks first. The dialog is modal: the browser keeps the keyboard
   // inside it, Escape cancels it, and closing it returns to the button.
-  const quitDialog = byId<HTMLDialogElement>("quit-dialog");
-  byId("btn-quit").addEventListener("click", () => quitDialog.showModal());
-  byId("quit-cancel").addEventListener("click", () => quitDialog.close());
-  const quit = (finishFirst: boolean) => () => {
-    quitDialog.close();
+  const stopDialog = byId<HTMLDialogElement>("stop-dialog");
+  byId("btn-stop").addEventListener("click", () => stopDialog.showModal());
+  byId("stop-cancel").addEventListener("click", () => stopDialog.close());
+  const stop = (finishFirst: boolean) => () => {
+    stopDialog.close();
     void send("quit", { finishFirst });
   };
-  byId("quit-finish").addEventListener("click", quit(true));
-  byId("quit-hand-back").addEventListener("click", quit(false));
+  byId("stop-finish").addEventListener("click", stop(true));
+  byId("stop-hand-back").addEventListener("click", stop(false));
   // Nothing to finish or hand back: the service stops the relay at once.
-  byId("quit-now").addEventListener("click", quit(false));
+  byId("stop-now").addEventListener("click", stop(false));
+
+  const quitDialog = byId<HTMLDialogElement>("quit");
+  // On this page the question needs no page load, which would lose the state.
+  byId("link-quit").addEventListener("click", (event) => {
+    event.preventDefault();
+    openQuit();
+  });
+  byId("quit-cancel").addEventListener("click", () => quitDialog.close());
+  // Escape must not hide a quit under way.
+  quitDialog.addEventListener("cancel", (event) => {
+    if (quitting) event.preventDefault();
+  });
+  byId("quit-finish").addEventListener("click", () => void quitForager(true, false));
+  byId("quit-hand-back").addEventListener("click", () => void quitForager(false, false));
+  byId("quit-now").addEventListener("click", () => void quitForager(false, false));
+  byId("quit-anyway").addEventListener("click", () => void quitForager(false, true));
+  window.addEventListener("hashchange", openQuitAtHash);
+  openQuitAtHash();
 
   try {
     await listen<SimpleState>("forager://state", receive);

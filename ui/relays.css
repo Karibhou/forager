@@ -7,14 +7,6 @@
   display: none !important;
 }
 
-/* Help in the sidebar is a button drawn as a section link. */
-button.nav-item {
-  inline-size: 100%;
-  border: 0;
-  text-align: start;
-  cursor: pointer;
-}
-
 /* What an action did, or why it failed, takes no room while it is empty. */
 .page-news:not(:empty) {
   margin-block-start: 0.5625rem;

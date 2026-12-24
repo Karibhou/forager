@@ -77,7 +77,10 @@ scrolls itself:
   2. The sections, a `<nav aria-label="Sections">` holding a list of
      `.nav-item` links in this order: Status, Hives, Preferences, Help.
      The link of the page being shown has `aria-current="page"`.
-  3. At the foot, what Forager is doing (`.sidebar-status`): a small mark
+  3. "Quit Forager", a `.nav-item` link too, but outside the `<nav>`: it is
+     not a section. It leads to the Status page, which asks before it quits
+     (`simple-view.html#quit`). The prototypes do not draw it.
+  4. At the foot, what Forager is doing (`.sidebar-status`): a small mark
      and two short lines, the state ("Waiting for work", "Working on a
      task", "Paused") and the hive's name. Every page shows it.
 - **Main** (`<main class="main">`) takes the rest. It has 18px of space

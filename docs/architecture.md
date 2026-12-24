@@ -51,10 +51,12 @@ joined-hive state and relay supervision, and it reaches hive through the
 ones (see AGENTS.md). The window process also calls `hivectl` and hive
 directly for setup-time work: capability probes, saving the GitHub
 sign-in token, listing hives and checking admission rules. Closing the
-window does not stop the service. Quitting from the window sends a `Quit`
-command over the socket, which drains and stops the relay and returns the
-service to idle; the service process, socket and token stay up until it
-is signalled (Ctrl-C) or a newer window takes over (see below).
+window does not stop the service. "Stop contributing" in the window sends a
+`Quit` command over the socket, which drains and stops the relay and returns
+the service to idle; the service process, socket and token stay up. "Quit
+Forager", in the window and the tray menu, sends an `Exit`, which ends both
+processes (see "Service exit" and "How Forager quits" below). The service
+also ends when it is signalled (Ctrl-C) or a newer window takes over.
 
 Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
 `--service` before building the Tauri app: the service mode skips the
@@ -457,7 +459,9 @@ disconnected tray, and retries once a second — so a restarted service is
 picked up automatically, and the window keeps rendering whatever the new
 service reports.
 
-**How Forager quits.** `quit_forager` in `commands.rs` ends both processes:
+**How Forager quits.** "Quit Forager", in the sidebar of every page and in the
+tray menu, only opens the Status page at `#quit`. That page asks, and shows a
+refusal. The answer runs `quit_forager` in `commands.rs`:
 
 1. It sends `Exit` and waits for the service's answer. While a task is
    finished first the window process stays as it was, or ends if its window
@@ -468,10 +472,10 @@ service reports.
    which removes the tray icon. A process that is leaving starts no service:
    every start goes through `ensure_service_running()` in
    `src-tauri/src/service/mod.rs`, which refuses then.
-3. When the service refuses or cannot be reached, nothing ends and the caller
-   gets the reason. With `anyway` a service that does not take the `Exit`
-   either is ended with the signal a logout sends, and the window process
-   leaves in any case.
+3. When the service refuses or cannot be reached, nothing ends and the dialog
+   says why. "Quit anyway" sends `Exit` with `anyway`; a service that does not
+   take that either is ended with the signal a logout sends, and the window
+   process leaves in any case.
 
 `Notice` events become desktop notifications (login expired, task handed
 back); everything else the window shows comes from the state snapshot.
