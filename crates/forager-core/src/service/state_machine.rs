@@ -2164,6 +2164,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn after_a_quit_the_status_line_says_the_relay_is_stopped() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        // A relay that runs and has nothing to do waits for work.
+        assert_eq!(fake.get_relay_status().status, "ready");
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Idle: No work available from the hive"
+        );
+
+        sm.handle_command(ServiceCommand::Quit {
+            finish_first: false,
+        })
+        .await
+        .unwrap();
+        assert_eq!(fake.get_relay_status().status, "stopped");
+        // The line on the status icon and its menu: a stopped relay is not
+        // waiting for work.
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Idle: Not contributing; the relay is stopped"
+        );
+        assert_eq!(crate::status::surface(&sm.state).title, "Forager — Idle");
+
+        // Start runs a relay again, and the line says so.
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.get_relay_status().status, "ready");
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Idle: No work available from the hive"
+        );
+    }
+
+    #[tokio::test]
     async fn a_quit_whose_stop_fails_asks_for_attention() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         fake.set_fail("relay_stop", HiveError::Other("hivectl refused".into()));

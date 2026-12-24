@@ -55,6 +55,33 @@ test("a long pause handed back says why nothing runs and how to go on", () => {
   ]);
 });
 
+test("a stopped relay is said to be stopped, not to be waiting for work", () => {
+  // The state the service sends after a quit: it keeps the NoWork reason.
+  const afterQuit = state(
+    '{"mode":"Idle","reason":{"NoWork":{"action":"Wait for work to become available"}},"relay":{"hive_name":"example-hive","status":"stopped","isolation":"podman","version":"6.0.0"}}',
+  );
+  assert.equal(
+    relayStatusLines(afterQuit)[0],
+    "Not contributing; the relay is stopped. To contribute again, choose Start.",
+  );
+  // A relay that runs and has nothing to do is waiting for work.
+  const waiting = state(
+    '{"mode":"Idle","reason":{"NoWork":{"action":"Wait for work to become available"}},"relay":{"hive_name":"example-hive","status":"ready","isolation":"podman","version":"6.0.0"}}',
+  );
+  assert.equal(
+    relayStatusLines(waiting)[0],
+    "No work available from the hive. Wait for work to become available.",
+  );
+  // A stopped relay with another reason keeps that reason's sentence.
+  const handedBack = state(
+    '{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":{"hive_name":"example-hive","status":"stopped","isolation":"podman","version":"6.0.0"}}',
+  );
+  assert.equal(
+    relayStatusLines(handedBack)[0],
+    "Paused too long; the task was handed back to the hive. Click Start to take a new task.",
+  );
+});
+
 test("a newer release is announced", () => {
   const lines = relayStatusLines(
     state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'),
