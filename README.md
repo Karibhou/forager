@@ -321,14 +321,21 @@ used the next time the relay starts. Forager's window has no stop button
 yet; the relay stops when you choose another hive while no task is running,
 when you log out, or when Forager's background service ends.
 
-**The second relay, and any after it.** Forager's background service can
-supervise several relays at once, each with its own role, and its window
-shows one row per relay beside the first
-([#294](https://github.com/hivecommons/forager/issues/294) tracks the
-window controls for adding and starting them). Until those land, run the
-others with hivectl in a terminal; a relay started there keeps running
-under hivectl's own supervisor. Each one needs its own name, which keeps
-its files, its container and its place on the hive apart from the first:
+**The second relay, and any after it.** On the "Choose a hive" screen, under
+"Before you start", choose **Run more than one relay**. The "Your relays"
+screen lists every relay of the hive with its role, state and task. Add a
+relay there with its own name, role, model and effort, then press Start on
+its row; Pause, Stop and Remove act on that relay alone. The name keeps the
+relay's files, its container and its place on the hive apart from the
+others. hivectl keeps the relay's model and effort, and Forager keeps its
+role, so to change one of them, remove the relay and add it again. The quota
+reserve is one setting for all your relays: they share one AI account, and
+each is held at the same threshold.
+
+You can also run the others with hivectl in a terminal; a relay started
+there keeps running under hivectl's own supervisor. The "Your relays" screen
+lists it as "Not started by Forager", and Start there makes Forager
+supervise it, in the role it already has:
 
 ```sh
 # Save a second relay for a hive you have already joined in Forager.

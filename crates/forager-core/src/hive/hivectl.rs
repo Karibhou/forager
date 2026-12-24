@@ -648,14 +648,32 @@ impl Hive for HivectlClient {
         self.run_checked(&["relay", "stop", name, "-o", "json"])
     }
 
-    fn hive_add_relay(&self, hive: &str, name: &str) -> Result<(), HiveError> {
+    fn hive_add_relay(
+        &self,
+        hive: &str,
+        name: &str,
+        model: RelayModel<'_>,
+    ) -> Result<(), HiveError> {
         // `hives add <hive> --relay <name>` saves a second, named relay for
         // a hive that is already joined, the way `hives add <hive> --hub
         // <url>` saves the hive itself. Until it prints a JSON result, exit
         // code 0 is success. Nothing reads `hives list` back here; a name that
         // was not saved is caught at start time by `named_start_refusal`.
+        // hivectl refuses a relay without a backend and a model.
         // The registration environment names Forager here too.
-        let add = ["hives", "add", hive, "--relay", name];
+        let add = [
+            "hives",
+            "add",
+            hive,
+            "--relay",
+            name,
+            "--backend",
+            crate::join::DEFAULT_TOOL,
+            "--model",
+            model.model,
+            "--effort",
+            model.effort,
+        ];
         self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT)
             .map(|_| ())
     }
@@ -1413,6 +1431,24 @@ mod tests {
         client.relay_start("bees-review", 20, Some("reviewer"), None).unwrap();
         assert_eq!(recorded_role(&path, "bees"), "scanner");
         assert_eq!(recorded_role(&path, "bees-review"), "reviewer");
+    }
+
+    /// hivectl refuses a named relay without a backend and a model, so the
+    /// add names both, and the effort with them.
+    #[cfg(unix)]
+    #[test]
+    fn adding_a_relay_gives_hivectl_its_backend_model_and_effort() {
+        let path = fake_hivectl("add-relay", r#"echo "$*" > "$0.args""#);
+        let client = client_for(path.clone());
+        let model = RelayModel {
+            model: "claude-opus-5-5",
+            effort: "high",
+        };
+        client.hive_add_relay("bees", "bees-review", model).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
+            "hives add bees --relay bees-review --backend claude --model claude-opus-5-5 --effort high"
+        );
     }
 
     /// Inside Flatpak the role has to go to `flatpak-spawn` as an `--env=`

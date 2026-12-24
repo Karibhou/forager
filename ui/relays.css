@@ -1,0 +1,11 @@
+/* Your relays: the relays of the chosen hive, and adding another */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.hives p {
+  overflow-wrap: anywhere;
+}

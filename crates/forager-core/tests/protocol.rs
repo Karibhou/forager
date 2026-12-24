@@ -24,6 +24,7 @@ fn minimal_state() -> ForagerState {
         update_check_failing: false,
         update_check_last_ok: None,
         relays: Vec::new(),
+        relay_roles: Default::default(),
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {
@@ -236,7 +237,12 @@ fn roundtrip_all_commands() {
         Command::Start { relay: None },
         Command::Start { relay: Some("bees-review".to_string()) },
         Command::AllowNewTasks { relay: None },
-        Command::AddRelay { name: "bees-review".to_string(), role: Some("reviewer".to_string()) },
+        Command::AddRelay {
+            name: "bees-review".to_string(),
+            role: Some("reviewer".to_string()),
+            model: "claude-opus-5-5".to_string(),
+            effort: "high".to_string(),
+        },
         Command::RemoveRelay { name: "bees-review".to_string() },
         Command::SetRole { role: Some("reviewer".to_string()), relay: None },
         Command::SetRole { role: None, relay: Some("bees-review".to_string()) },

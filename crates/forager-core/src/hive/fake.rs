@@ -39,6 +39,9 @@ struct FakeState {
     named_relay_status: HashMap<String, RelayStatus>,
     /// Every `hives add --relay`, as (hive, relay name).
     relay_adds: Vec<(String, String)>,
+    /// The (model, effort) of every `hives add --relay`, in the order of
+    /// `relay_adds`.
+    relay_add_models: Vec<(String, String)>,
     /// Every `hives remove`, by relay name.
     relay_removes: Vec<String>,
     relay_status: RelayStatus,
@@ -101,6 +104,7 @@ impl Default for FakeState {
             joined: Vec::new(),
             named_relay_status: HashMap::new(),
             relay_adds: Vec::new(),
+            relay_add_models: Vec::new(),
             relay_removes: Vec::new(),
             relay_status: RelayStatus {
                 hive: "test-hive".to_string(),
@@ -269,6 +273,12 @@ impl FakeHiveClient {
     /// Every `hives add --relay`, as (hive, relay name), in order.
     pub fn relay_adds(&self) -> Vec<(String, String)> {
         self.inner.lock().unwrap().relay_adds.clone()
+    }
+
+    /// The (model, effort) every `hives add --relay` was given, in the
+    /// order of [`Self::relay_adds`].
+    pub fn relay_add_models(&self) -> Vec<(String, String)> {
+        self.inner.lock().unwrap().relay_add_models.clone()
     }
 
     /// Every `hives remove`, by relay name, in order.
@@ -542,12 +552,20 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn hive_add_relay(&self, hive: &str, name: &str) -> Result<(), HiveError> {
+    fn hive_add_relay(
+        &self,
+        hive: &str,
+        name: &str,
+        model: RelayModel<'_>,
+    ) -> Result<(), HiveError> {
         let mut state = self.inner.lock().unwrap();
         if let Some(err) = state.should_fail.get("hive_add_relay") {
             return Err(err.clone());
         }
         state.relay_adds.push((hive.to_string(), name.to_string()));
+        state
+            .relay_add_models
+            .push((model.model.to_string(), model.effort.to_string()));
         match state.joined.iter_mut().find(|j| j.name == hive) {
             Some(joined) if !joined.relays.iter().any(|r| r == name) => {
                 joined.relays.push(name.to_string());

@@ -159,24 +159,25 @@ const MODE_LABEL: Record<RelayState["mode"], string> = {
   NeedsAttention: "Needs attention",
 };
 
+/// What one relay is doing, with its role and task, in one line.
+export function relayLine(row: RelaySummary): string {
+  let line = MODE_LABEL[row.mode];
+  if (row.role) line += ` (role: ${row.role})`;
+  if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
+    line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
+  } else if (row.reason) {
+    line += ` — ${reasonText(row.reason)}`;
+  }
+  return line;
+}
+
 /// One line per named relay beside the hive's own, each with its name, role
 /// and what it is doing. The hive's own relay has no line: the rest of the
 /// view is its line.
 export function relayRows(state: RelaysState): string[] {
   const rows = state.relays ?? [];
   const own = state.hive?.hive_name ?? null;
-  return rows
-    .filter((row) => row.name !== own)
-    .map((row) => {
-      let line = `${row.name}: ${MODE_LABEL[row.mode]}`;
-      if (row.role) line += ` (role: ${row.role})`;
-      if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
-        line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
-      } else if (row.reason) {
-        line += ` — ${reasonText(row.reason)}`;
-      }
-      return line;
-    });
+  return rows.filter((row) => row.name !== own).map((row) => `${row.name}: ${relayLine(row)}`);
 }
 
 /// The lines the window shows for the relay, most important first.

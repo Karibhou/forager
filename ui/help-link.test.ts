@@ -17,6 +17,7 @@ const WITH_HELP = [
   "choose-hive.html",
   "consent.html",
   "permissions.html",
+  "relays.html",
 ];
 
 for (const page of WITH_HELP) {

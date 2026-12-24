@@ -107,6 +107,27 @@ another hive, or lending a different AI tool, asks again. You can read the
 statement again at any time from **Before you start** on the Choose a hive
 screen.
 
+## Running more than one relay
+
+A relay takes tasks from your hive and works on them one at a time. To work
+on several tasks at once, or to have one relay review pull requests while
+another works on issues, choose **Run more than one relay** on the Choose a
+hive screen.
+
+The **Your relays** screen lists the hive's own relay and the ones you
+added, each with its role, state and task. To add one, give it a name, a
+model and effort, and an agent role if you want one, then choose **Add
+relay**. Adding does not start it: choose **Start** on its row. You can
+pause and stop each relay on its own, and remove one that is not running. To
+change a relay's role, model or effort, remove it and add it again.
+
+A relay you saved with hivectl in a terminal is listed too, as "Not started
+by Forager". If it is already running, **Start** makes Forager supervise it;
+it keeps the role it was started with, which Forager cannot see.
+
+All your relays use the same Claude Code account, and each stops taking
+tasks at the same quota reserve.
+
 ## After you start
 
 - [The quota reserve](../README.md#the-quota-reserve): how much of your AI

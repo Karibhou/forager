@@ -83,10 +83,13 @@ pub enum ServiceCommand {
         name: String,
         role: Option<String>,
     },
-    /// Save a second, named relay for the joined hive, with its own role.
+    /// Save a second, named relay for the joined hive, with its own role,
+    /// model and effort.
     AddRelay {
         name: String,
         role: Option<String>,
+        model: String,
+        effort: String,
     },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay {
@@ -136,7 +139,17 @@ impl From<Command> for ServiceCommand {
             Command::JoinHive { hub, address, hive } => {
                 ServiceCommand::JoinHive { hub, address, hive }
             }
-            Command::AddRelay { name, role } => ServiceCommand::AddRelay { name, role },
+            Command::AddRelay {
+                name,
+                role,
+                model,
+                effort,
+            } => ServiceCommand::AddRelay {
+                name,
+                role,
+                model,
+                effort,
+            },
             Command::RemoveRelay { name } => ServiceCommand::RemoveRelay { name },
             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
                 quota_reserve_percent: Some(percent),

@@ -169,7 +169,7 @@ connection gets `unexpected_hello`.
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
-| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if Forager runs it. The add passes no `--backend` or `--model`, which today's hivectl requires for a relay, so it fails with `ADD_RELAY_FAILED` until Forager passes them; save the relay with hivectl in a shell meanwhile, as the README shows. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort saved for the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
@@ -185,6 +185,11 @@ alone. `ForagerState` carries a `relays` list — the hive's own relay first,
 then one row per named relay, each with its own mode, task, reason, quota
 and role — while the single `relay`, `task`, `reason` and `quota` fields
 keep describing the hive's own relay for windows written before the list.
+Its `relay_roles` map holds the role saved for each relay, by name, so the
+window can show the role of a relay that is not running. Which named relays
+are saved is not in the state: the window reads that from hivectl's `hives
+list` (the `joined_hives` command) and offers to start the ones the service
+does not supervise.
 
 An unparseable line on an authenticated connection gets `Error` code
 `parse_error` and does not close the connection.
