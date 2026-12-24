@@ -79,7 +79,7 @@ it was started with until it is stopped and started again: the screen says so
 when your choice is another one, and **Start** then only saves it.
 
 **Start** also stays unavailable until you have agreed to the consent
-statement for that hive. Once you start, Forager opens the Simple View,
+statement for that hive. Once you start, Forager opens the Status page,
 which shows what it is working on (see
 [Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.

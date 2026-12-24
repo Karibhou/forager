@@ -111,7 +111,7 @@ function renderList(): void {
         const note = document.createElement("p");
         note.className = "row-desc";
         note.textContent =
-          "The hive's own relay. Start it on the Choose a hive page; pause it, or stop it with Stop contributing, on the page that shows what Forager is doing.";
+          "The hive's own relay. Start it on the Hives page; pause it, or stop it with Stop contributing, on the Status page.";
         about.append(note);
         return item;
       }

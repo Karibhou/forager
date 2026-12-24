@@ -15,6 +15,7 @@ import {
   taskRunning,
   whyLine,
   windowTitle,
+  withToolName,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
 import { failureText, quitBlocked, relayRows } from "./relay-status.ts";
@@ -273,7 +274,7 @@ function receive(next: SimpleState): void {
   const restart = byId<HTMLButtonElement>("btn-restart-service");
   restart.hidden = true;
   restart.disabled = false;
-  state = next;
+  state = withToolName(next);
   receivedAt = Date.now();
   render();
 }

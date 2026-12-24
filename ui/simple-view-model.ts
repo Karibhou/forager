@@ -208,6 +208,14 @@ export function whyLine(state: SimpleState): string {
   }
 }
 
+/// `state` with the AI tool named as contributors know it. The service names
+/// it as hivectl does: "claude" is Claude Code.
+export function withToolName(state: SimpleState): SimpleState {
+  const { quota } = state;
+  if (quota?.tool !== "claude") return state;
+  return { ...state, quota: { ...quota, tool: "Claude Code" } };
+}
+
 /// What to say to a screen reader when the state changes: nothing for a
 /// snapshot that only moves the clock on.
 export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
