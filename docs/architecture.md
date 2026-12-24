@@ -102,15 +102,32 @@ relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
 shutdown sends is refused by the adoption's window, and the process it
-leaves behind would run the relay unsupervised. Reading hivectl
+leaves behind would run the relay unsupervised. The same holds for one
+found after an `Exit`. Reading hivectl
 here is best effort and needs no consent of its own, since adoption only
 supervises a relay that already runs. If another service already owns the
 socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
 until it receives Ctrl-C (`tokio::signal::ctrl_c`), a shutdown
-broadcast, or `service.stopped()` (a newer window took over, see the
-handshake), then stops accepting clients and removes its socket and token
-files.
+broadcast, or `service.stopped()` (an `Exit`, or a newer window took over,
+see the handshake), then stops accepting clients and removes its socket and
+token files.
+
+**Service exit.** An `Exit` ends the service in this order (`handle_exit` in
+`state_machine.rs`, `Shared::leave` in `runtime.rs`):
+
+1. Every relay is stopped, the hive's own and the named ones. With
+   `finish_first`, a relay with a task is drained instead, the state carries
+   `after_task: "Quit"`, and the poll stops the relay once its task is done.
+   This needs no window: the service ends by itself.
+2. A relay that cannot be stopped keeps the service, which is the only thing
+   watching it. An immediate `Exit` is answered with `RELAY_STOP_FAILED`; one
+   that waited moves to `NeedsAttention` and tries the stop again at every
+   poll. `Exit` with `anyway` leaves such a relay behind.
+3. With no relay left, the service refuses every later start (`QUITTING`),
+   answers the command, and sends `Exiting` to every window.
+4. When each window has it, or after 2 s, the service removes its socket and
+   token and its process ends.
 
 **Singleton.** Only one service may own the socket. `ServiceSocket::new()`
 (`crates/forager-core/src/service/socket.rs`) takes an exclusive
@@ -183,7 +200,8 @@ connection gets `unexpected_hello`.
 | `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
-| `KeepContributing` | Take back a `Quit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. |
+| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
+| `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort saved for the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
@@ -218,6 +236,7 @@ An unparseable line on an authenticated connection gets `Error` code
 | `Error` | Only the requester | Terminal failure: a stable `code` plus human-readable `text`. |
 | `State` | Every connected window | Unsolicited state update. |
 | `Notice` | Every connected window | Human-readable one-off notice (login expired, task handed back). |
+| `Exiting` | Every connected window | The service is ending because of an `Exit`. The last event on the connection. |
 | `VersionMismatch` | The connecting client | The service's supported protocol range, on handshake failure. |
 
 Observer events can precede a command's terminal reply on the same socket:
@@ -233,7 +252,8 @@ The window waits 5 s for an ordinary reply, but longer for commands that
 run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
 (container launch, first status read, and up to 20 s for the relay's first
 quota reading — 20 one-second looks, each a hivectl call, with a pause
-asked for and given back at every sixth look), 30 s for `Pause` (stopping the
+asked for and given back at every sixth look), 180 s for `Quit` and `Exit`
+(hivectl's own 60 s limit for each relay stopped), 30 s for `Pause` (stopping the
 task's agent within its ten-second limit), and 120 s for `AddRelay` and
 `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
 first when removing). `JoinHive` and `Start` run off the service's state
@@ -436,6 +456,22 @@ lost or cannot be made, it emits `forager://disconnected`, shows the
 disconnected tray, and retries once a second — so a restarted service is
 picked up automatically, and the window keeps rendering whatever the new
 service reports.
+
+**How Forager quits.** `quit_forager` in `commands.rs` ends both processes:
+
+1. It sends `Exit` and waits for the service's answer. While a task is
+   finished first the window process stays as it was, or ends if its window
+   is closed and there is no tray; the service ends by itself either way.
+2. When the service answers that it is ending, or `watch_state()` gets its
+   `Exiting`, `leave()` marks the window process as leaving, hides its
+   windows, waits up to 5 s for the service's socket to be free, and exits,
+   which removes the tray icon. A process that is leaving starts no service:
+   every start goes through `ensure_service_running()` in
+   `src-tauri/src/service/mod.rs`, which refuses then.
+3. When the service refuses or cannot be reached, nothing ends and the caller
+   gets the reason. With `anyway` a service that does not take the `Exit`
+   either is ended with the signal a logout sends, and the window process
+   leaves in any case.
 
 `Notice` events become desktop notifications (login expired, task handed
 back); everything else the window shows comes from the state snapshot.

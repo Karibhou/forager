@@ -5,7 +5,7 @@ pub use crate::core::service::{get_service_state, send_command};
 use crate::core::{
     protocol::Event,
     service::{
-        ForagerService,
+        self as core_service, ForagerService,
         client::ServiceClient,
         notify,
         socket::{self, AlreadyRunning},
@@ -41,10 +41,37 @@ fn respawn_delay(attempt: u32) -> Duration {
 /// Set once the contributor has quit Forager and this process is ending.
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
+/// Whether this process is ending because the contributor quit Forager.
+pub fn leaving() -> bool {
+    LEAVING.load(Ordering::Relaxed)
+}
+
 /// Start the background service unless it runs. Every start in this process
 /// comes through here, so that none brings back a service that was quit.
 pub async fn ensure_service_running() -> Result<()> {
-    anyhow::bail!("not written yet")
+    if leaving() {
+        anyhow::bail!("Forager is quitting");
+    }
+    core_service::ensure_service_running().await
+}
+
+/// End this process, once: hide its windows, wait until the service has let
+/// go of its socket, then exit, which closes the windows and removes the
+/// tray icon.
+pub async fn leave(app: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    if LEAVING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    info!("Forager was quit; closing the window");
+    for window in app.webview_windows().values() {
+        let _ = window.hide();
+    }
+    if !core_service::wait_for_service_end().await {
+        warn!("The background service has not let go of its socket; closing the window anyway");
+    }
+    app.exit(0);
 }
 
 /// Start the background service again: the recovery action the tray and
@@ -74,6 +101,10 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
                         Ok(Some(Event::State(state))) => {
                             let _ = app_handle.emit("forager://state", &state);
                             crate::tray::show(&app_handle, &state);
+                        }
+                        Ok(Some(Event::Exiting)) => {
+                            leave(&app_handle).await;
+                            return;
                         }
                         Ok(Some(_)) => {}
                         Ok(None) => break,
@@ -145,6 +176,10 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
         tokio::spawn(async move {
             use tauri_plugin_notification::NotificationExt;
             while let Ok(event) = events.recv().await {
+                // The last event. The service ends once nobody listens.
+                if event == Event::Exiting {
+                    break;
+                }
                 if let Event::Notice { reason } = event {
                     let title = if notify::is_login_notice(&reason) {
                         "Forager needs you to sign in"
@@ -181,7 +216,7 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
                 info!("Shutdown signal received");
             }
             _ = service.stopped() => {
-                info!("A newer Forager window is taking over; stopping");
+                info!("Forager was quit, or a newer window is taking over; stopping");
             }
         }
 

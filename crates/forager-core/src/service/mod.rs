@@ -14,7 +14,8 @@ pub mod update_check;
 
 #[cfg(unix)]
 pub use runtime::{
-    ForagerService, ServiceOptions, Shared, ensure_service_running, get_service_state, send_command,
+    ForagerService, ServiceOptions, Shared, end_service, ensure_service_running, get_service_state,
+    send_command, wait_for_service_end,
 };
 
 use crate::{protocol::Command, state::SetupPrerequisites};

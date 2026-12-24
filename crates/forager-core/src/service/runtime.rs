@@ -77,7 +77,11 @@ impl Shared {
                 };
             }
         };
-        self.publish(&sm, events)
+        let reply = self.publish(&sm, events);
+        if sm.leaving() {
+            self.leave();
+        }
+        reply
     }
 
     /// Start work. Starting a relay runs hivectl — two capabilities reads, a
@@ -255,7 +259,7 @@ impl Shared {
     /// Check on the supervised relay and publish what changed.
     /// The status read runs without the state lock, so windows can connect
     /// meanwhile; stopping or handing back a relay afterwards still holds it.
-    pub async fn poll_relay(&self) {
+    pub async fn poll_relay(self: &Arc<Self>) {
         let _one_at_a_time = self.polling.lock().await;
         let plan = self.state_machine.lock().await.begin_poll();
         let Some(plan) = plan else {
@@ -266,6 +270,9 @@ impl Shared {
         let events = sm.finish_poll(polled).await;
         if !events.is_empty() {
             self.publish(&sm, events);
+        }
+        if sm.leaving() {
+            self.leave();
         }
     }
 
@@ -325,6 +332,30 @@ impl Shared {
         self.handle(ServiceCommand::Quit { finish_first: false }).await;
     }
 
+    /// End the service because the contributor quit Forager. Every window is
+    /// told first: one that only lost its connection would start the service
+    /// again. Runs beside the command that asked, so its reply is sent.
+    fn leave(self: &Arc<Self>) {
+        if self.leaving.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            info!("Forager was quit; ending the service");
+            let _ = shared.events.send(Event::Exiting);
+            // Each connection ends once it has passed the event on.
+            let told = async {
+                while shared.events.receiver_count() > 0 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            if tokio::time::timeout(TELL_WINDOWS_WAIT, told).await.is_err() {
+                warn!("A window did not take the news that Forager is quitting");
+            }
+            shared.stop();
+        });
+    }
+
     /// Let go of the socket so a newer Forager window can start its own
     /// service: stop accepting clients and remove the socket, the way
     /// Ctrl-C's shutdown does, minus the signal.
@@ -353,6 +384,9 @@ impl ServiceOptions {
         }
     }
 }
+
+/// How long an ending service waits until its windows know.
+const TELL_WINDOWS_WAIT: Duration = Duration::from_secs(2);
 
 /// How often the service reads the relay's status.
 const RELAY_POLL_INTERVAL: Duration = Duration::from_secs(15);
@@ -580,8 +614,9 @@ impl ForagerService {
         self.shutdown().await
     }
 
-    /// Wait until the service stopped itself: a newer Forager window has
-    /// taken the socket over. Ctrl-C stops it from outside instead.
+    /// Wait until the service stopped itself: the contributor quit Forager,
+    /// or a newer Forager window has taken the socket over. Ctrl-C stops it
+    /// from outside instead.
     pub async fn stopped(&self) {
         self.shared.stopped.notified().await;
     }
@@ -705,6 +740,43 @@ async fn replace_older_service(
     Err(anyhow::anyhow!(
         "The older Forager service did not stop; start Forager again"
     ))
+}
+
+/// How long a service ended by a signal may take: it stops its relays first,
+/// for which hivectl gets up to 60 s.
+const SIGNAL_WAIT: Duration = Duration::from_secs(65);
+
+/// Wait until the service that answered an `Exit` has let go of its socket.
+/// False when it still holds it after `STOP_WAIT`.
+pub async fn wait_for_service_end() -> bool {
+    match SocketConfig::new(AuthToken::new()) {
+        Ok(config) => socket::wait_until_free(&config, STOP_WAIT).await,
+        Err(_) => false,
+    }
+}
+
+/// End a service that does not take an `Exit`, because it is older or does
+/// not answer, with the signal a logout sends it: it stops its relays, lets
+/// go of the socket and ends. Without a service there is nothing to do.
+pub async fn end_service() -> Result<()> {
+    let config = SocketConfig::new(AuthToken::new())?;
+    let Ok(stream) = tokio::net::UnixStream::connect(config.socket_path()).await else {
+        return Ok(());
+    };
+    // The kernel reports both. A process id of 0 is one in another sandbox.
+    let Some((pid, uid)) = socket::peer_credentials(&stream).filter(|(pid, _)| *pid > 0) else {
+        anyhow::bail!("the background service's process is not known");
+    };
+    if uid != unsafe { libc::getuid() } {
+        anyhow::bail!("the background service runs as another user");
+    }
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if !socket::wait_until_free(&config, SIGNAL_WAIT).await {
+        anyhow::bail!("the background service did not end");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

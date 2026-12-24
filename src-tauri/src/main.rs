@@ -86,6 +86,7 @@ fn main() -> tauri::Result<()> {
             commands::set_no_new_tasks,
             commands::quit,
             commands::keep_contributing,
+            commands::quit_forager,
             commands::update_settings,
             commands::set_relay_role,
             commands::set_relay_model,
