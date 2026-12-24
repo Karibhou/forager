@@ -2,6 +2,12 @@
 
 use std::cmp::Ordering;
 
+/// Names the build this process runs, so that a window can tell whether the
+/// background service is from the same one. `None` when that is not known.
+pub fn build_id() -> Option<&'static str> {
+    None
+}
+
 /// Whether dotted version `found` is at least `minimum`. A leading `v` and
 /// any pre-release or build suffix are ignored; missing parts count as 0, so
 /// `1` equals `1.0.0`. A version with a non-numeric part is never enough.

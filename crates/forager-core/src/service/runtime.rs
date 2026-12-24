@@ -655,6 +655,15 @@ const RELEASE_WAIT: Duration = Duration::from_secs(2);
 /// How long to wait for a service given its shutdown signal to let go.
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
+/// [`replace_other_build`] with its folder, settings file and build given.
+pub async fn replace_other_build_in(
+    _dir: &std::path::Path,
+    _settings_file: &std::path::Path,
+    _own_build: Option<&str>,
+) -> Result<()> {
+    Ok(())
+}
+
 /// Ensure the background service is running (window mode). The calling
 /// executable must support starting the service with `--service`.
 ///
