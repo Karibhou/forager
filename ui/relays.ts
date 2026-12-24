@@ -12,6 +12,7 @@ import {
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
+import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
 import { invoke, listen } from "./tauri.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -21,6 +22,8 @@ const byId = <T extends HTMLElement>(id: string): T => {
 };
 
 let state: RelaysPageState | null = null;
+// Whether the background service answers: then `state` is what it is doing.
+let connected = false;
 let joined: JoinedHive[] = [];
 // One request at a time: a start takes a while, and the service refuses
 // other changes meanwhile. Buttons stay enabled, so none loses the focus.
@@ -43,6 +46,18 @@ const fail = (text: string): void => {
   byId("error").textContent = text;
 };
 
+// What Forager is doing, at the foot of the sidebar, in the words and the shape
+// the Status page has for it.
+function renderSidebar(): void {
+  const now = connected ? state : null;
+  const hive = now?.hive?.hive_name ?? "";
+  const kind = now ? statusKind(now.mode, hasTask(now, hive)) : "disconnected";
+  byId("sidebar-status").dataset.kind = kind;
+  byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+  byId("sidebar-state").textContent = now ? modeLabel(now.mode) : "Not connected";
+  byId("sidebar-hive").textContent = hive;
+}
+
 function renderList(): void {
   if (!state) return;
   const current = state;
@@ -64,20 +79,26 @@ function renderList(): void {
   list.replaceChildren(
     ...rows.map((row) => {
       const item = document.createElement("li");
+      item.className = "row";
       item.dataset.relay = row.name;
+      const about = document.createElement("div");
+      about.className = "row-text";
       const name = document.createElement("h3");
+      name.className = "row-label row-label-strong";
       name.textContent = row.name;
       name.tabIndex = -1;
       const text = document.createElement("p");
+      text.className = "row-desc";
       text.textContent = row.text;
-      item.append(name, text);
+      about.append(name, text);
+      item.append(about);
       if (row.name === focusedRow) target = name;
       if (row.own) {
         const note = document.createElement("p");
-        note.className = "hint";
+        note.className = "row-desc";
         note.textContent =
           "The hive's own relay. Start it on the Choose a hive page; pause it, or stop it with Quit Forager, on the page that shows what Forager is doing.";
-        item.append(note);
+        about.append(note);
         return item;
       }
       const actions = document.createElement("div");
@@ -106,6 +127,7 @@ function render(): void {
   byId("no-hive").hidden = state === null || hive !== null;
   byId("list-section").hidden = hive === null;
   byId("add-section").hidden = hive === null;
+  renderSidebar();
   renderList();
   if (hive !== null && hive !== rulesFor) void showRules(hive);
 }
@@ -322,11 +344,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   void listen<RelaysPageState>("forager://state", (next) => {
     state = next;
+    connected = true;
     render();
+  });
+  void listen<null>("forager://disconnected", () => {
+    connected = false;
+    renderSidebar();
   });
   await refreshJoined();
   try {
     state = await invoke<RelaysPageState>("get_state");
+    connected = true;
   } catch (err) {
     fail(`Forager's background service is not answering: ${err}`);
   }
