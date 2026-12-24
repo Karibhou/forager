@@ -83,6 +83,8 @@ pub struct Relay {
     profile: String,
     /// The agent role the relay asked its hive for when it started, if any.
     role: Option<String>,
+    /// The AI tool the relay runs, one of [`crate::join::TOOLS`].
+    tool: String,
     /// The model and effort the relay was started with, if it was given any
     /// and Forager started it itself.
     model: Option<crate::settings::SavedModel>,
@@ -116,6 +118,7 @@ impl Relay {
         Relay {
             profile: profile.to_string(),
             role: role.map(str::to_string),
+            tool: crate::join::DEFAULT_TOOL.to_string(),
             model: None,
             reserve_percent: reserve_percent.min(100),
             held_for_quota: false,
@@ -213,6 +216,24 @@ impl Relay {
         role: Option<&str>,
         model: Option<crate::hive::RelayModel<'_>>,
     ) -> Result<(Relay, Observation), Reason> {
+        let tool = crate::join::DEFAULT_TOOL;
+        Self::start_with_tool(hive, capabilities, profile, reserve_percent, role, tool, model)
+    }
+
+    /// [`Relay::start_with_model`] for a relay that runs the AI tool `tool`.
+    ///
+    /// agy is signed in inside the relay's container, so a relay of it that
+    /// gives no quota reading is not stopped: it is kept, drained, and takes
+    /// its first task once a reading comes.
+    pub fn start_with_tool(
+        hive: &dyn Hive,
+        capabilities: &Capabilities,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<crate::hive::RelayModel<'_>>,
+    ) -> Result<(Relay, Observation), Reason> {
         if !capabilities.hivectl_relay_control {
             return Err(Reason::feature_missing("relay_control"));
         }
@@ -220,7 +241,8 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        if let Err(e) = hive.relay_start(profile, reserve_percent, role, model) {
+        if let Err(e) = hive.relay_start_with_tool(profile, reserve_percent, role, tool, model)
+        {
             // hivectl starts the relay under a detached supervisor, which
             // keeps bringing it up after hivectl stopped waiting or was
             // killed. Stop it, so no relay runs that Forager does not
@@ -233,6 +255,7 @@ impl Relay {
             return Err(start_failure(&e, role));
         }
         let mut relay = Relay::new(capabilities, profile, reserve_percent, role);
+        relay.set_tool(tool);
         relay.model = model.map(|given| crate::settings::SavedModel {
             model: given.model.to_string(),
             effort: given.effort.to_string(),
@@ -354,6 +377,11 @@ impl Relay {
                 return Ok(status);
             }
         }
+        if self.tool == crate::join::AGY_TOOL {
+            // Held since the first look: the poll releases it once there is a
+            // reading, which needs the contributor's sign-in.
+            return Ok(status);
+        }
         Err(self.stop_reason(hive, Reason::quota_unmeasurable(), status.quota.as_ref()))
     }
 
@@ -401,6 +429,12 @@ impl Relay {
         &self.profile
     }
 
+    /// Say which AI tool the relay runs, for one that was adopted: hivectl's
+    /// status does not name it.
+    pub fn set_tool(&mut self, tool: &str) {
+        self.tool = tool.to_string();
+    }
+
     /// The agent role the relay asked its hive for when it started, if any.
     pub fn role(&self) -> Option<&str> {
         self.role.as_deref()
@@ -412,6 +446,27 @@ impl Relay {
         let mut observation = observe(status, verdict, now_unix());
         observation.relay.role = self.role.clone();
         observation.relay.model = self.model.clone();
+        if let Some(quota) = &mut observation.quota {
+            if status.quota.as_ref().is_some_and(|read| read.tool.is_none()) {
+                quota.tool = self.tool.clone();
+            }
+        }
+        // For agy a missing reading and an expired login come down to the
+        // same thing to do: sign in inside the container.
+        if self.tool == crate::join::AGY_TOOL
+            && matches!(
+                observation.reason,
+                Some(
+                    Reason::QuotaUnmeasurable { .. }
+                        | Reason::LoginExpired {
+                            which: LoginType::Claude,
+                            ..
+                        }
+                )
+            )
+        {
+            observation.reason = Some(Reason::agy_sign_in_needed());
+        }
         observation
     }
 

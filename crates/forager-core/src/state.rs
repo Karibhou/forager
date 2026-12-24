@@ -36,6 +36,10 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
+    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. It cannot
+    /// change while a relay runs, so it is also the running relay's.
+    #[serde(default = "default_tool")]
+    pub tool: String,
     /// The model and effort the joined hive's relay is given the next time
     /// it starts, if a choice is saved for this hive. A running relay keeps
     /// what it started with.
@@ -84,6 +88,11 @@ pub struct ForagerState {
     pub setup: SetupChecks,
     /// Capabilities of hivectl and the joined hive.
     pub capabilities: Capabilities,
+}
+
+/// The tool of a service from before there was a choice.
+fn default_tool() -> String {
+    crate::join::DEFAULT_TOOL.to_string()
 }
 
 // Manual Eq implementation skipping hold_deadline (Instant doesn't implement Eq)

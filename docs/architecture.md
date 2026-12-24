@@ -303,6 +303,7 @@ suggested action:
 | `HANDED_BACK` | A pause lasted too long; the task was handed back to the hive. |
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
+| `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
 | `HIVE_TOO_OLD` | Hive version below the minimum. |

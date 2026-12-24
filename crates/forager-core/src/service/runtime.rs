@@ -124,6 +124,7 @@ impl Shared {
                 profile,
                 reserve,
                 role,
+                tool,
                 model,
             } => {
                 // A named start must not reach another hive's profile.
@@ -145,7 +146,7 @@ impl Shared {
                     let events = sm.abort_start("NOT_A_RELAY", text);
                     return self.publish(&sm, events);
                 }
-                start_relay(client, profile, reserve, role, model).await
+                start_relay(client, profile, reserve, role, tool, model).await
             }
         };
         let _not_while_polling = self.polling.lock().await;

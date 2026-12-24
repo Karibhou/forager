@@ -254,6 +254,7 @@ fn forager_state_serialization() {
         known_bad: None,
         relay_role: None,
         relay_model: None,
+        tool: "claude".into(),
         quota_reserve_percent: None,
         update_check_failing: false,
         update_check_last_ok: None,

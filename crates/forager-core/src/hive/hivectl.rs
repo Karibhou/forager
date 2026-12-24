@@ -76,6 +76,12 @@ const AGENT_BACKEND_ENV: &str = "AGENT_BACKEND";
 const AGENT_MODEL_ENV: &str = "AGENT_MODEL";
 const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
 
+/// The environment variable that has hivectl keep the Google sign-in made in
+/// an agy relay's container, in that relay's own folder on this computer, and
+/// give it to the relay's next container. hivectl does not save this setting
+/// in a profile, so every start gives it.
+const AGY_PERSIST_AUTH_ENV: &str = "HIVE_AGY_PERSIST_AUTH";
+
 /// How long each of the two runtime questions asked before a relay start
 /// may take. A runtime that has not answered by then counts as one that
 /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
@@ -445,6 +451,7 @@ impl HivectlClient {
         profile: &str,
         reserve_percent: u8,
         role: Option<&str>,
+        tool: &str,
         model: Option<RelayModel<'_>>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
@@ -460,11 +467,20 @@ impl HivectlClient {
         let mut env = Vec::from_iter(role.map(|role| (AGENT_ROLE_ENV, role)));
         // The model and effort go the same way, with the AI tool they are
         // for. They are checked first, so a refused one starts nothing.
-        // Without them none of the three is added.
+        // Without them none of the three is added, except that a tool other
+        // than hivectl's default always has to be named.
+        if tool != crate::join::DEFAULT_TOOL {
+            self.refuse_another_saved_tool(profile, tool)?;
+        }
+        if model.is_some() || tool != crate::join::DEFAULT_TOOL {
+            env.push((AGENT_BACKEND_ENV, tool));
+        }
+        if tool == crate::join::AGY_TOOL {
+            env.push((AGY_PERSIST_AUTH_ENV, "1"));
+        }
         if let Some(RelayModel { model, effort }) = model {
             check_relay_env_value("model", model)?;
             check_relay_env_value("effort", effort)?;
-            env.push((AGENT_BACKEND_ENV, crate::join::DEFAULT_TOOL));
             env.push((AGENT_MODEL_ENV, model));
             env.push((AGENT_EFFORT_ENV, effort));
         }
@@ -491,6 +507,34 @@ impl HivectlClient {
             ],
             &env,
         )
+    }
+}
+
+impl HivectlClient {
+    /// Refuse to start `profile` with `tool` when hivectl has another AI
+    /// tool saved for it. The saved one would win over the one Forager gives,
+    /// and the relay would run a tool the contributor did not agree to.
+    fn refuse_another_saved_tool(&self, profile: &str, tool: &str) -> Result<(), HiveError> {
+        let args = ["hives", "list"];
+        let listed: Value = self.run_json(&args)?;
+        let rows = listed.get("hives").unwrap_or(&listed);
+        let saved = rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row.get("name").and_then(Value::as_str) == Some(profile))
+            .and_then(|row| row.get("backend")?.as_str())
+            .unwrap_or_default();
+        if saved.is_empty() || saved == tool {
+            return Ok(());
+        }
+        Err(HiveError::HivectlFailed {
+            command: "hivectl relay start".to_string(),
+            code: 1,
+            stderr: format!(
+                "Error: hivectl has the AI tool {saved} saved for {profile}, so it cannot run {tool}. Choose {saved} in Forager, or add the hive again without a tool"
+            ),
+        })
     }
 }
 
@@ -642,10 +686,29 @@ impl Hive for HivectlClient {
         role: Option<&str>,
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
+        self.relay_start_with_tool(profile, reserve_percent, role, crate::join::DEFAULT_TOOL, model)
+    }
+
+    fn relay_start_with_tool(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+    ) -> Result<(), HiveError> {
         // An empty value is no choice: hivectl reads it as not set.
         let runtime = std::env::var_os(CONTAINER_RUNTIME_ENV);
         let runtime_chosen = runtime.is_some_and(|runtime| !runtime.is_empty());
-        self.relay_start_on_host(profile, reserve_percent, role, model, runtime_chosen, host_output)
+        self.relay_start_on_host(
+            profile,
+            reserve_percent,
+            role,
+            tool,
+            model,
+            runtime_chosen,
+            host_output,
+        )
     }
 
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
@@ -1672,7 +1735,7 @@ mod tests {
         // (`docker`), and the contributor set the variable (`chosen`).
         let runtime_given = |relay: &str, chosen: bool, podman: bool, docker: bool| {
             client
-                .relay_start_on_host(relay, 20, None, None, chosen, host(podman, docker))
+                .relay_start_on_host(relay, 20, None, "claude", None, chosen, host(podman, docker))
                 .unwrap();
             std::fs::read_to_string(format!("{path}.{relay}.runtime"))
                 .unwrap()
@@ -1750,6 +1813,55 @@ mod tests {
             std::fs::read_to_string(model_record(&path, "bees")).unwrap().trim(),
             "backend=not set model=not set effort=not set role=reviewer"
         );
+    }
+
+    /// A stand-in hivectl that has the AI tool `saved` in the profile `bees`.
+    /// Its `relay start` writes the environment it found to `<script>.env`.
+    #[cfg(unix)]
+    fn tool_recording_hivectl(name: &str, saved: &str) -> String {
+        fake_hivectl(
+            name,
+            &format!(
+                r#"case "$1 $2" in
+                "hives list") echo '[{{"name":"bees","hub":"wss://bees.example/contribute","backend":"{saved}"}}]' ;;
+                "relay start") echo "${{AGENT_BACKEND-none}} ${{AGENT_MODEL-none}} ${{HIVE_AGY_PERSIST_AUTH-none}}" > "$0.env" ;;
+                *) exit 1 ;;
+                esac"#
+            ),
+        )
+    }
+
+    /// hivectl is told to run agy, whether or not a model was chosen, and to
+    /// keep the Google sign-in made in the container. Claude Code gets no such
+    /// setting.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_relay_start_names_agy_and_keeps_its_sign_in() {
+        let path = tool_recording_hivectl("start-agy", "");
+        let client = client_for(path.clone());
+        let start = |tool: &str, model: Option<&str>| {
+            let model = model.map(|model| RelayModel { model, effort: "high" });
+            client.relay_start_with_tool("bees", 20, None, tool, model).unwrap();
+            std::fs::read_to_string(format!("{path}.env")).unwrap().trim().to_string()
+        };
+        assert_eq!(start("agy", None), "agy none 1");
+        assert_eq!(start("agy", Some("gemini-helium-high")), "agy gemini-helium-high 1");
+        assert_eq!(start("claude", Some("claude-opus-5-5")), "claude claude-opus-5-5 none");
+    }
+
+    /// The tool a profile saves wins over the one Forager gives, so Forager
+    /// does not start a relay that would run another tool than the one the
+    /// contributor agreed to.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_relay_start_is_refused_when_the_profile_saves_another_tool() {
+        let path = tool_recording_hivectl("start-agy-refused", "claude");
+        let refused = client_for(path.clone())
+            .relay_start_with_tool("bees", 20, None, "agy", None)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("hivectl has the AI tool claude saved for bees"), "{refused}");
+        assert!(!std::path::Path::new(&format!("{path}.env")).exists());
     }
 
     /// hivectl refuses these characters in the model a profile saves, but

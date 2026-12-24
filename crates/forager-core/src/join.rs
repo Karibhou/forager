@@ -14,8 +14,15 @@ use crate::settings::Settings;
 use crate::state::HiveRef;
 use serde::{Deserialize, Serialize};
 
-/// The AI tool Forager lends in its first version.
+/// The AI tool Forager lends when the contributor has chosen none: Claude
+/// Code, by the name hivectl has for it.
 pub const DEFAULT_TOOL: &str = "claude";
+
+/// Google's Antigravity CLI, by the name hivectl has for it.
+pub const AGY_TOOL: &str = "agy";
+
+/// The AI tools Forager can lend, by the names hivectl has for them.
+pub const TOOLS: [&str; 2] = [DEFAULT_TOOL, AGY_TOOL];
 
 /// The Claude models Forager offers, newest first: Claude Code takes each of
 /// these names as it is. This is the only list; a hive is asked which of them
@@ -28,6 +35,28 @@ pub const CLAUDE_MODELS: [&str; 6] = [
     "claude-opus-5-5",
     "claude-sonnet-5-5",
 ];
+
+/// The models Forager offers for agy. An agy model's name ends in the effort
+/// it runs at. A model that is not here can be typed.
+pub const AGY_MODELS: [&str; 8] = [
+    "gemini-helium-high",
+    "gemini-helium-medium",
+    "gemini-4-neon-high",
+    "gemini-4-neon-medium",
+    "gemini-4-hydrogen-high",
+    "claude-opus-5-5-high",
+    "claude-opus-5-5-medium",
+    "claude-sonnet-5-5-high",
+];
+
+/// The models Forager offers for `tool`.
+pub fn models_for(tool: &str) -> &'static [&'static str] {
+    if tool == AGY_TOOL {
+        &AGY_MODELS
+    } else {
+        &CLAUDE_MODELS
+    }
+}
 
 /// The statement a contributor confirms, by an explicit action, before the
 /// first task for a hive runs. Each paragraph is one point of the spec's
@@ -167,23 +196,33 @@ pub fn check_hive_rules(
     Ok(check_rules(choice, &admission))
 }
 
-/// Which of [`CLAUDE_MODELS`] a hive accepts.
+/// Which of the models Forager offers for one AI tool a hive accepts.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModelOffer {
-    /// The models the hive accepts, in the order of [`CLAUDE_MODELS`].
+    /// The models the hive accepts, in the order of [`models_for`].
     pub models: Vec<String>,
-    /// Whether the hive answered for every one of [`CLAUDE_MODELS`].
+    /// Whether the hive answered for every one of them.
     pub all_answered: bool,
 }
 
-/// Ask the hive which of [`CLAUDE_MODELS`] it accepts. They are asked for at
-/// the highest effort, which meets every minimum, so the answer is about the
-/// model alone and holds whatever effort is chosen.
+/// Ask the hive which of [`CLAUDE_MODELS`] it accepts.
 pub fn offered_models(client: &dyn Hive, hive: &str) -> Result<ModelOffer, HiveError> {
+    offered_models_for(client, hive, DEFAULT_TOOL)
+}
+
+/// Ask the hive which of the models Forager offers for `tool` it accepts.
+/// They are asked for at the highest effort, which meets every minimum, so the
+/// answer is about the model alone and holds whatever effort is chosen.
+pub fn offered_models_for(
+    client: &dyn Hive,
+    hive: &str,
+    tool: &str,
+) -> Result<ModelOffer, HiveError> {
     let highest = EFFORT_LEVELS[EFFORT_LEVELS.len() - 1];
-    let accepted = client.check_models(hive, DEFAULT_TOOL, &CLAUDE_MODELS, highest)?;
+    let offered = models_for(tool);
+    let accepted = client.check_models(hive, tool, offered, highest)?;
     Ok(ModelOffer {
-        models: CLAUDE_MODELS
+        models: offered
             .iter()
             .zip(&accepted)
             .filter(|(_, accepted)| **accepted == Some(true))

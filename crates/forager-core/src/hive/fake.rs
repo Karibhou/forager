@@ -58,6 +58,8 @@ struct FakeState {
     /// effort), in the order of `relay_starts`; `None` for a start that
     /// was given none.
     relay_start_models: Vec<Option<(String, String)>>,
+    /// The AI tool of every relay start, in order.
+    relay_start_tools: Vec<String>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -194,6 +196,7 @@ impl Default for FakeState {
             relay_status_names: Vec::new(),
             relay_starts: Vec::new(),
             relay_start_models: Vec::new(),
+            relay_start_tools: Vec::new(),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -467,6 +470,12 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_start_models.clone()
     }
 
+    /// The AI tool every relay start so far was for, in the order of
+    /// [`Self::relay_starts`] (for test assertions).
+    pub fn relay_start_tools(&self) -> Vec<String> {
+        self.inner.lock().unwrap().relay_start_tools.clone()
+    }
+
     /// Check if relay was started.
     pub fn is_relay_started(&self) -> bool {
         self.inner.lock().unwrap().relay_started
@@ -585,10 +594,22 @@ impl Hive for FakeHiveClient {
     fn relay_start(
         &self,
         profile: &str,
-        _reserve_percent: u8,
+        reserve_percent: u8,
         role: Option<&str>,
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
+        self.relay_start_with_tool(profile, reserve_percent, role, "claude", model)
+    }
+
+    fn relay_start_with_tool(
+        &self,
+        profile: &str,
+        _reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+    ) -> Result<(), HiveError> {
+        self.inner.lock().unwrap().relay_start_tools.push(tool.to_string());
         self.inner.lock().unwrap().relay_start_models.push(
             model.map(|given| (given.model.to_string(), given.effort.to_string())),
         );
