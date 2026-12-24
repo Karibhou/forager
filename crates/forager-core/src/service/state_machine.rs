@@ -7054,4 +7054,42 @@ mod tests {
             assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
         }
     }
+
+    /// The last task a quit waits for can also end by a command, such as
+    /// Stop on the page of named relays. No poll follows it: there is no
+    /// relay left to read.
+    #[tokio::test]
+    async fn quitting_forager_ends_when_the_last_relay_is_stopped_by_hand() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.handle_command(ServiceCommand::Exit {
+            finish_first: true,
+            anyway: false,
+        })
+        .await
+        .unwrap();
+        let mut done = fake.get_relay_status();
+        done.current_task = None;
+        fake.set_relay_status(done);
+        sm.poll_relay().await;
+        assert!(sm.relay.is_none());
+        assert!(!sm.leaving());
+
+        sm.handle_command(ServiceCommand::QuitNamed {
+            name: "test-hive-review".into(),
+            finish_first: false,
+        })
+        .await
+        .unwrap();
+        assert!(sm.named.is_empty());
+        for _ in 0..2 {
+            sm.poll_relay().await;
+        }
+        assert!(sm.leaving(), "Forager is still running although no relay is left");
+    }
 }
