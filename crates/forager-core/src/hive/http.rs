@@ -868,6 +868,66 @@ mod tests {
         server.await.unwrap();
     }
 
+    /// What a server or proxy sends with a server error.
+    const ERROR_PAGE: &str =
+        "<html>\r\n<head><title>500 Internal Server Error</title></head>\r\n<body>nginx</body></html>";
+
+    #[tokio::test]
+    async fn a_server_error_is_one_plain_sentence_without_the_page_sent_with_it() {
+        let (base, server) = serve(vec![
+            reply(500, ERROR_PAGE),
+            reply(502, ERROR_PAGE),
+            reply(503, ERROR_PAGE),
+            reply(504, ERROR_PAGE),
+        ])
+        .await;
+        let client = local_client(&base, Some(JOIN_SECRET));
+        let said = [
+            client.check_model("claude", "m", "low").await.unwrap_err(),
+            client.hive_api_version().await.unwrap_err(),
+            client.hubs_hives().await.unwrap_err(),
+            client.join("forager").await.unwrap_err(),
+        ]
+        .map(|error| error.to_string());
+        assert_eq!(
+            said,
+            [
+                "the hive has a problem right now (HTTP 500); try again in a few minutes.",
+                "the hive has a problem right now (HTTP 502); try again in a few minutes.",
+                "the hub has a problem right now (HTTP 503); try again in a few minutes.",
+                "the hub has a problem right now (HTTP 504); try again in a few minutes.",
+            ]
+        );
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_message_in_a_refusal_is_kept_and_nothing_else_of_its_body() {
+        let answers = [
+            (403, "not a\nmember\n", "HTTP 403 Forbidden: not a member"),
+            (
+                400,
+                r#"{"error":"unknown backend","code":7}"#,
+                "HTTP 400 Bad Request: unknown backend",
+            ),
+            (429, "{}", "HTTP 429 Too Many Requests"),
+            (403, ERROR_PAGE, "HTTP 403 Forbidden"),
+            (
+                503,
+                r#"{"error":"restarting"}"#,
+                "the hive has a problem right now (HTTP 503: restarting); try again in a few minutes.",
+            ),
+        ];
+        let replies = answers.iter().map(|(status, body, _)| reply(*status, body));
+        let (base, server) = serve(replies.collect()).await;
+        let client = local_client(&base, None);
+        for (_, _, said) in answers {
+            let error = client.check_model("claude", "m", "low").await.unwrap_err();
+            assert_eq!(error.to_string(), said);
+        }
+        server.await.unwrap();
+    }
+
     #[tokio::test]
     async fn check_models_asks_together_and_leaves_out_what_is_not_answered() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
