@@ -1,6 +1,7 @@
 // First-run screen logic
 
-import { showTool, toolOf } from "./ai-tool.js";
+import { showTool, toolLock, toolOf } from "./ai-tool.js";
+import type { ToolState } from "./ai-tool.js";
 import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
 import { channel, invoke, listen } from "./tauri.js";
@@ -77,11 +78,18 @@ function updateContinueButton(checks: Pick<SetupChecks, CheckName>): void {
   }
 }
 
-// The AI tool list, and the sign-in row of the tool in it.
+// The AI tool list, and the sign-in row of the tool in it. The list waits for
+// a running sign-in, as the other controls of the checks do.
 function renderTool(): void {
-  const running =
-    toolState !== null && toolState.relay !== null && toolState.relay.status !== "stopped";
-  showTool(document.querySelector<HTMLSelectElement>("#tool")!, toolState, running);
+  const lock = toolLock(toolState);
+  showTool(
+    document.querySelector<HTMLSelectElement>("#tool")!,
+    toolState,
+    signingIn || lock !== null,
+  );
+  const why = document.querySelector<HTMLElement>("#tool-lock")!;
+  why.hidden = lock === null;
+  why.textContent = lock;
   const agy = toolOf(toolState) === "agy";
   document.querySelector<HTMLElement>("#check-claude-code")!.hidden = agy;
   document.querySelector<HTMLElement>("#check-agy")!.hidden = !agy;
@@ -176,6 +184,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
   const buttons = document.querySelectorAll<HTMLButtonElement>(".check-action, #btn-recheck");
   for (const button of buttons) button.disabled = true;
+  renderTool();
   signInStatus.textContent = "Starting sign-in…";
 
   try {
@@ -223,6 +232,8 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
     deviceCode.textContent = "";
     for (const button of buttons) button.disabled = false;
     signingIn = false;
+    // Continue is for the tool that is chosen now.
+    renderTool();
   }
 }
 
@@ -249,9 +260,7 @@ async function handleContinue(): Promise<void> {
 }
 
 // The part of the service's state this screen reads to place its link.
-interface ServiceSnapshot {
-  relay: { status?: unknown } | null;
-  tool?: string;
+interface ServiceSnapshot extends ToolState {
   mode: string;
   reason: Record<string, unknown> | null;
 }

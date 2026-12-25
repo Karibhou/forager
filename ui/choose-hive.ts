@@ -32,7 +32,7 @@ import { relayStopped } from "./relay-status.js";
 import { modelKeptText } from "./hive-choice.js";
 import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
-import { effortInName, showTool, toolOf } from "./ai-tool.js";
+import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 
@@ -134,13 +134,11 @@ function renderModelKept(): void {
 
 // The chosen AI tool, and what choosing it brings.
 function renderTool(): void {
-  const runs = state !== null && state.relay !== null && !relayStopped(state);
-  showTool(byId<HTMLSelectElement>("tool"), state, runs);
-  byId("tool-note").textContent = runs
-    ? "To change the AI tool, stop contributing first, on the Status page."
-    : toolOf(state) === "agy"
-      ? "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how."
-      : "";
+  const lock = toolLock(state);
+  showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
+  const signIn =
+    "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how.";
+  byId("tool-note").textContent = lock ?? (toolOf(state) === "agy" ? signIn : "");
 }
 
 // Save the AI tool picked. The service answers with the consent, the model and
