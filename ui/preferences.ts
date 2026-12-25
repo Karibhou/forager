@@ -20,7 +20,7 @@ import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
-import { effortInName, showTool, toolOf } from "./ai-tool.js";
+import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState {
@@ -90,9 +90,10 @@ function renderSidebar(): void {
 
 // The chosen AI tool. A running relay keeps its tool.
 function renderTool(): void {
-  showTool(byId<HTMLSelectElement>("tool"), state, relayRuns());
-  if (relayRuns()) say("tool-status", "To change it, stop contributing first, on the Status page.");
-  else if (byId("tool-status").textContent?.startsWith("To change it")) say("tool-status", "");
+  const lock = toolLock(state);
+  showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
+  if (lock !== null) say("tool-status", lock);
+  else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
   const consent = state?.setup?.consent ?? "Ok";
   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
 }

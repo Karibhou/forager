@@ -14,18 +14,39 @@ export function toolOf(state: { tool?: string } | null): string {
   return state?.tool ?? "claude";
 }
 
-/// Fill the AI tool list and show the tool of `state`. While a relay runs it
-/// keeps its tool, so the list is disabled.
+/// What the pages with the AI tool list read of the service's state.
+export interface ToolState {
+  tool?: string;
+  hive?: { hive_name: string } | null;
+  relay: { status?: unknown } | null;
+  // The hive's own relay, by the hive's name, and each relay beside it.
+  relays?: { name: string }[];
+}
+
+/// Why the AI tool cannot be changed: a relay runs, the hive's own or one
+/// beside it, and it keeps its tool. Null when none does.
+export function toolLock(state: ToolState | null): string | null {
+  if (state === null) return null;
+  // This stops the relays beside it too.
+  if (state.relay !== null && state.relay.status !== "stopped")
+    return "To change the AI tool, stop contributing first, on the Status page.";
+  return (state.relays ?? []).some((row) => row.name !== state.hive?.hive_name)
+    ? "To change the AI tool, stop your other relays first, on the Your relays page."
+    : null;
+}
+
+/// Fill the AI tool list and show the tool of `state`. The list is disabled
+/// while the tool is `locked`.
 export function showTool(
   select: HTMLSelectElement,
   state: { tool?: string } | null,
-  relayRunning: boolean,
+  locked: boolean,
 ): void {
   if (select.options.length === 0)
     for (const { name, label } of TOOLS)
       select.append(Object.assign(document.createElement("option"), { value: name, text: label }));
   select.value = toolOf(state);
-  select.disabled = state === null || relayRunning;
+  select.disabled = state === null || locked;
 }
 
 /// The effort an agy model runs at, which is the end of its name: "high" for

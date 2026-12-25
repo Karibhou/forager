@@ -17,6 +17,7 @@
               Let's make sure everything is ready before you start contributing.
             </p>
             <p class="page-subtitle text-danger" id="tool-status" aria-live="polite"></p>
+            <p class="page-subtitle" id="tool-lock" hidden></p>
             <p class="page-subtitle" id="simple-view-link" hidden>
               <a href="simple-view.html">See what Forager is doing</a>
             </p>
@@ -36,7 +37,9 @@
               <span>Help with this page</span>
             </button>
             <label class="toolbar-label" for="tool">AI tool</label>
-            <span class="select"><select id="tool" disabled></select></span>
+            <span class="select"
+              ><select id="tool" aria-describedby="tool-lock" disabled></select
+            ></span>
           </div>
         </header>
 
