@@ -81,6 +81,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
       };
       Object.assign(window, {
         calls,
+        handlers,
         __TAURI__: {
           core: {
             Channel: class {},
@@ -215,3 +216,91 @@ for (const [name, url, state] of views)
         expect(violations.map((violation) => violation.id)).toEqual([]);
       }
     });
+
+// The service sends a new state.
+const push = (page: Page, state: object) =>
+  page.evaluate((payload) => {
+    type Handlers = Record<string, (event: { payload: unknown }) => void>;
+    (window as unknown as { handlers: Handlers }).handlers["forager://state"]({ payload });
+  }, state);
+
+// Has the scripted service answer `command` only when `answer` says how.
+const hold = (page: Page, command: string) =>
+  page.evaluate((command) => {
+    const { core } = window.__TAURI__;
+    const invoke = core.invoke;
+    const held = new Promise((resolve) =>
+      Object.assign(window, { [`answer_${command}`]: resolve }),
+    );
+    core.invoke = async <T>(name: string, args?: Record<string, unknown>): Promise<T> => {
+      if (name !== command) return invoke<T>(name, args);
+      const answer = await held;
+      return answer === "as scripted" ? invoke<T>(name, args) : (answer as T);
+    };
+  }, command);
+const answer = (page: Page, command: string, value: unknown) =>
+  page.evaluate(
+    ([name, value]) =>
+      (window as unknown as Record<string, (value: unknown) => void>)[name as string](value),
+    [`answer_${command}`, value],
+  );
+
+test("the AI tool list on Welcome waits for a running sign-in", async ({ page }) => {
+  await open(page, "/first-run", claude);
+  await hold(page, "sign_in_github");
+  await page.getByRole("button", { name: "Renew GitHub sign-in" }).click();
+  await expect(page.locator("#signin-progress")).toHaveText("Starting sign-in…");
+  await expect(tool(page)).toBeDisabled();
+
+  // The contributor cancels it.
+  await answer(page, "sign_in_github", false);
+  await expect(page.locator("#signin-progress")).toHaveText("GitHub sign-in cancelled.");
+  await tool(page).selectOption("agy");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+});
+
+test("Continue is right for a tool saved while a sign-in ran", async ({ page }) => {
+  await open(page, "/first-run", claude);
+  await hold(page, "sign_in_github");
+  await hold(page, "set_tool");
+  await tool(page).selectOption("agy");
+  await page.getByRole("button", { name: "Renew GitHub sign-in" }).click();
+  await answer(page, "set_tool", "as scripted");
+  await expect(page.getByRole("heading", { name: "agy Sign-In" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+
+  await answer(page, "sign_in_github", false);
+  await expect(page.locator("#signin-progress")).toHaveText("GitHub sign-in cancelled.");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await expect(page.locator("#continue-hint")).toContainText("All checks passed.");
+});
+
+for (const url of ["/first-run", "/choose-hive", "/preferences"])
+  test(`${url} says which relay to stop before the tool can be changed`, async ({ page }) => {
+    const own = { ...relay, status: "working" };
+    const review = { name: "bees-review", mode: "Idle", relay: own, task: null, reason: null };
+    const bees = { ...review, name: "bees" };
+    const stopOther =
+      "To change the AI tool, stop your other relays first, on the Your relays page.";
+    const stopOwn = "To change the AI tool, stop contributing first, on the Status page.";
+
+    // Only a relay beside the hive's own runs.
+    await open(page, url, { ...claude, relays: [review] });
+    await expect(page.getByText(stopOther)).toBeVisible();
+    await expect(tool(page)).toBeDisabled();
+
+    // Stop contributing, on the Status page, stops every relay.
+    await push(page, { ...claude, relay: own, relays: [bees, review] });
+    await expect(page.getByText(stopOwn)).toBeVisible();
+    await expect(tool(page)).toBeDisabled();
+
+    // The hive's own relay keeps its row after it has stopped.
+    const stopped = { ...own, status: "stopped" };
+    await push(page, { ...claude, relay: stopped, relays: [{ ...bees, relay: stopped }, review] });
+    await expect(page.getByText(stopOther)).toBeVisible();
+    await expect(tool(page)).toBeDisabled();
+
+    await push(page, { ...claude, relay: stopped, relays: [{ ...bees, relay: stopped }] });
+    await expect(tool(page)).toBeEnabled();
+    await expect(page.getByText("To change the AI tool")).toBeHidden();
+  });
