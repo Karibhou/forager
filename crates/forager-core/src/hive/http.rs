@@ -81,11 +81,7 @@ impl HttpClient {
             return Ok(None);
         }
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hub", response).await);
         }
 
         response
@@ -134,11 +130,7 @@ impl HttpClient {
         self.check_redirect(&response)?;
 
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hive", response).await);
         }
 
         let data: serde_json::Value = response
@@ -191,11 +183,7 @@ impl HttpClient {
         self.check_redirect(&response)?;
 
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hive", response).await);
         }
 
         let data: serde_json::Value = response
@@ -227,11 +215,7 @@ impl HttpClient {
         self.check_redirect(&response)?;
 
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hub", response).await);
         }
 
         let data: serde_json::Value = response
@@ -249,6 +233,34 @@ impl HttpClient {
             open_work_count: open_work,
         })
     }
+}
+
+/// The error for an answer that is no success. Pages show its words, so the
+/// body is not passed on as it is: a proxy in front of a hive that is down
+/// answers with a web page.
+async fn refused(who: &str, response: reqwest::Response) -> HiveError {
+    let status = response.status();
+    let said = error_message(&response.text().await.unwrap_or_default())
+        .map(|message| format!(": {message}"))
+        .unwrap_or_default();
+    HiveError::HttpFailed(if status.is_server_error() {
+        let code = status.as_u16();
+        format!("the {who} has a problem right now (HTTP {code}{said}); try again in a few minutes.")
+    } else {
+        format!("HTTP {status}{said}")
+    })
+}
+
+/// What the body of a refusal says, as one short line: its text, or the
+/// message in its JSON. `None` for a web page and for JSON without one.
+fn error_message(body: &str) -> Option<String> {
+    let text = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(data) => ["error", "message", "reason"]
+            .iter()
+            .find_map(|key| data.get(key)?.as_str().map(str::to_string))?,
+        Err(_) => body.to_string(),
+    };
+    one_line(&text).filter(|line| !line.contains('<'))
 }
 
 /// The HTTP origin of a hub or hive address, as hivectl's `HubHTTPBase`
