@@ -81,11 +81,7 @@ impl HttpClient {
             return Ok(None);
         }
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hub", response).await);
         }
 
         response
@@ -134,11 +130,7 @@ impl HttpClient {
         self.check_redirect(&response)?;
 
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hive", response).await);
         }
 
         let data: serde_json::Value = response
@@ -191,11 +183,7 @@ impl HttpClient {
         self.check_redirect(&response)?;
 
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hive", response).await);
         }
 
         let data: serde_json::Value = response
@@ -227,11 +215,7 @@ impl HttpClient {
         self.check_redirect(&response)?;
 
         if !response.status().is_success() {
-            return Err(HiveError::HttpFailed(format!(
-                "HTTP {}: {}",
-                response.status(),
-                response.text().await.unwrap_or_default()
-            )));
+            return Err(refused("hub", response).await);
         }
 
         let data: serde_json::Value = response
@@ -249,6 +233,34 @@ impl HttpClient {
             open_work_count: open_work,
         })
     }
+}
+
+/// The error for an answer that is no success. Pages show its words, so the
+/// body is not passed on as it is: a proxy in front of a hive that is down
+/// answers with a web page.
+async fn refused(who: &str, response: reqwest::Response) -> HiveError {
+    let status = response.status();
+    let said = error_message(&response.text().await.unwrap_or_default())
+        .map(|message| format!(": {message}"))
+        .unwrap_or_default();
+    HiveError::HttpFailed(if status.is_server_error() {
+        let code = status.as_u16();
+        format!("the {who} has a problem right now (HTTP {code}{said}); try again in a few minutes.")
+    } else {
+        format!("HTTP {status}{said}")
+    })
+}
+
+/// What the body of a refusal says, as one short line: its text, or the
+/// message in its JSON. `None` for a web page and for JSON without one.
+fn error_message(body: &str) -> Option<String> {
+    let text = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(data) => ["error", "message", "reason"]
+            .iter()
+            .find_map(|key| data.get(key)?.as_str().map(str::to_string))?,
+        Err(_) => body.to_string(),
+    };
+    one_line(&text).filter(|line| !line.contains('<'))
 }
 
 /// The HTTP origin of a hub or hive address, as hivectl's `HubHTTPBase`
@@ -865,6 +877,66 @@ mod tests {
             client.check_model("claude", "m", "low").await,
             Err(HiveError::RedirectRefused { .. })
         ));
+        server.await.unwrap();
+    }
+
+    /// What a server or proxy sends with a server error.
+    const ERROR_PAGE: &str =
+        "<html>\r\n<head><title>500 Internal Server Error</title></head>\r\n<body>nginx</body></html>";
+
+    #[tokio::test]
+    async fn a_server_error_is_one_plain_sentence_without_the_page_sent_with_it() {
+        let (base, server) = serve(vec![
+            reply(500, ERROR_PAGE),
+            reply(502, ERROR_PAGE),
+            reply(503, ERROR_PAGE),
+            reply(504, ERROR_PAGE),
+        ])
+        .await;
+        let client = local_client(&base, Some(JOIN_SECRET));
+        let said = [
+            client.check_model("claude", "m", "low").await.unwrap_err(),
+            client.hive_api_version().await.unwrap_err(),
+            client.hubs_hives().await.unwrap_err(),
+            client.join("forager").await.unwrap_err(),
+        ]
+        .map(|error| error.to_string());
+        assert_eq!(
+            said,
+            [
+                "the hive has a problem right now (HTTP 500); try again in a few minutes.",
+                "the hive has a problem right now (HTTP 502); try again in a few minutes.",
+                "the hub has a problem right now (HTTP 503); try again in a few minutes.",
+                "the hub has a problem right now (HTTP 504); try again in a few minutes.",
+            ]
+        );
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_message_in_a_refusal_is_kept_and_nothing_else_of_its_body() {
+        let answers = [
+            (403, "not a\nmember\n", "HTTP 403 Forbidden: not a member"),
+            (
+                400,
+                r#"{"error":"unknown backend","code":7}"#,
+                "HTTP 400 Bad Request: unknown backend",
+            ),
+            (429, "{}", "HTTP 429 Too Many Requests"),
+            (403, ERROR_PAGE, "HTTP 403 Forbidden"),
+            (
+                503,
+                r#"{"error":"restarting"}"#,
+                "the hive has a problem right now (HTTP 503: restarting); try again in a few minutes.",
+            ),
+        ];
+        let replies = answers.iter().map(|(status, body, _)| reply(*status, body));
+        let (base, server) = serve(replies.collect()).await;
+        let client = local_client(&base, None);
+        for (_, _, said) in answers {
+            let error = client.check_model("claude", "m", "low").await.unwrap_err();
+            assert_eq!(error.to_string(), said);
+        }
         server.await.unwrap();
     }
 

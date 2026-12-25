@@ -53,7 +53,10 @@ const byId = <T extends HTMLElement>(id: string): T => {
 };
 
 let state: ForagerState | null = null;
-let rules: RulesCheck | null = null;
+// `again` is there when the hive could not be asked: whether it can be asked
+// again, or is being asked again.
+type Answer = RulesCheck & { again?: "ready" | "asking" };
+let rules: Answer | null = null;
 // The chosen hive's answer to a check with no model: what it accepts. Shown
 // while there is no answer for a typed model.
 let accepts: RulesCheck | null = null;
@@ -402,6 +405,19 @@ function renderChosen(name: string): void {
   byId("chosen-description").textContent = hive ? describeHive(hive) : "";
 }
 
+// "Try again" stands beside the reason that the hive could not be asked, and
+// keeps the focus while the hive is asked again. When it goes, the focus goes
+// to what is next.
+function renderTryAgain(): void {
+  const button = byId("btn-check-again");
+  const focused = document.activeElement === button;
+  button.hidden = !rules?.again || byId("start-why").textContent !== rules.why;
+  button.setAttribute("aria-disabled", String(rules?.again === "asking"));
+  if (!focused || !button.hidden) return;
+  const start = byId<HTMLButtonElement>("btn-start");
+  (start.disabled ? byId("model") : start).focus();
+}
+
 function renderSetup(): void {
   const section = byId("setup");
   const hive = state?.hive?.hive_name ?? null;
@@ -431,6 +447,7 @@ function renderSetup(): void {
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   renderModelKept();
+  renderTryAgain();
 }
 
 function render(): void {
@@ -550,12 +567,12 @@ async function checkRules(): Promise<void> {
   const effort = byId<HTMLSelectElement>("effort").value;
   // The last answer was for another model or effort: Start waits for this one.
   const request = ++rulesRequest;
-  rules = null;
+  if (rules?.again !== "asking") rules = null;
   renderSetup();
   // With no model typed the hive is still asked: that answer starts nothing,
   // and says what the hive accepts.
   if (!hive) return;
-  let answer: RulesCheck;
+  let answer: Answer;
   try {
     answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
   } catch (err) {
@@ -564,6 +581,7 @@ async function checkRules(): Promise<void> {
       why: `Could not check the hive's rules: ${err}`,
       accepted_models: [],
       min_effort: null,
+      again: "ready",
     };
   }
   if (request !== rulesRequest) return;
@@ -571,6 +589,14 @@ async function checkRules(): Promise<void> {
   checked = { hive, model, effort };
   if (model === "") accepts = answer;
   renderSetup();
+}
+
+// Ask the hive again what it could not be asked. A press while it is being
+// asked does nothing.
+function checkAgain(): void {
+  if (rules?.again !== "ready") return;
+  rules = { ...rules, why: "Asking the hive again…", again: "asking" };
+  void checkRules();
 }
 
 // Make a change to the page without moving the Start button in the window:
@@ -673,6 +699,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.location.href = "consent.html";
   });
   byId("btn-start").addEventListener("click", start);
+  byId("btn-check-again").addEventListener("click", checkAgain);
   byId("tool").addEventListener("change", () => void saveTool());
   // The last answer is not about the model being typed: Start waits for one
   // that is.

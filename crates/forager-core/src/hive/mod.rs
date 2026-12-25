@@ -340,7 +340,7 @@ pub enum HiveError {
         stderr: String,
     },
 
-    #[error("HTTP request failed: {0}")]
+    #[error("{0}")]
     HttpFailed(String),
 
     #[error("HTTP redirect refused: {from} -> {to}")]
