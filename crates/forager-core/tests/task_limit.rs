@@ -240,7 +240,10 @@ async fn the_last_task_right_after_another_is_told() {
     relay_ends(&hive);
     sm.poll_relay().await;
     let state = shown(&sm);
-    assert_eq!((&state["mode"], &state["reason"]["TasksTaken"]["tasks"]), (&json!("Idle"), &json!(3)));
+    assert_eq!(
+        (&state["mode"], &state["reason"]["TasksTaken"]["tasks"]),
+        (&json!("Idle"), &json!(3))
+    );
 }
 
 /// The largest count hivectl can report does not overflow.

@@ -250,7 +250,7 @@ impl Reason {
     /// still runs, or that has `ended`.
     pub fn tasks_taken(tasks: u32, ended: bool) -> Self {
         let action = if ended {
-            "Choose Start to let a relay take more"
+            "Choose Start contributing to let a relay take more"
         } else {
             "It still works on its own pull requests, then ends by itself. For more tasks, stop it and start again"
         };
