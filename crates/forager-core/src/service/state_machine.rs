@@ -538,6 +538,7 @@ impl ServiceStateMachine {
                 Settings::new()
             }
         };
+        self.state.consent_given_at = self.settings.consent_given_at();
         // A restart keeps when the update check last got an answer, so the
         // window says how stale that is once checks fail again, not how
         // long this run has been up.
@@ -569,6 +570,7 @@ impl ServiceStateMachine {
             fix: "Checking…".into(),
         };
         ForagerState {
+            consent_given_at: None,
             protocol: crate::protocol::PROTOCOL_VERSION,
             mode: Mode::Idle,
             hive: None,
@@ -3789,6 +3791,7 @@ impl ServiceStateMachine {
             return Err(e);
         }
         self.state.setup.consent = CheckResult::Ok;
+        self.state.consent_given_at = self.settings.consent_given_at();
         // Lending that was waiting for the agreement can now be resumed.
         if matches!(self.state.reason, Some(Reason::ConsentNeeded { .. })) {
             self.state.reason = Some(Reason::lending_paused_after_restart());
