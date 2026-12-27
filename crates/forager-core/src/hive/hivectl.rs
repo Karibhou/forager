@@ -2,7 +2,7 @@
 
 use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
-    RelayQuota, RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
+    RelayQuota, RelayStatus, RelayTask, TaskCount, MIN_HIVECTL_VERSION,
 };
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
@@ -1026,6 +1026,17 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
         .filter(|v| v.is_object())
         .and_then(|v| serde_json::from_value::<RelayQuota>(v.clone()).ok());
 
+    // hivectl calls it a batch. A relay without a limit has none, or one of 0
+    // when it takes no new task at all.
+    let tasks = data.get("batch").and_then(|batch| {
+        let number = |key: &str| u32::try_from(batch.get(key)?.as_u64()?).ok();
+        Some(TaskCount {
+            taken: number("new_tasks")?,
+            limit: number("effective_max_new_tasks").filter(|limit| *limit > 0)?,
+            done: batch.get("fix_only")?.as_bool()?,
+        })
+    });
+
     RelayStatus {
         hive: first(&["hive"]).unwrap_or_default(),
         status: first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string()),
@@ -1036,6 +1047,7 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
         isolation: data.get("isolation").and_then(isolation_text),
         version: first(&["version"]),
         quota,
+        tasks,
     }
 }
 
@@ -2087,6 +2099,23 @@ mod tests {
         for tool in ["claude", "agy", "codex"] {
             assert_eq!(start(tool, Some(3)), "none none", "{tool}");
         }
+    }
+
+    /// The count as hivectl prints it, and none for a relay without a limit.
+    #[test]
+    fn the_task_count_of_a_relay_is_read() {
+        let status = |batch: Value| {
+            parse_relay_status(&serde_json::json!({"state": "idle", "batch": batch})).tasks
+        };
+        let mut batch = serde_json::json!({
+            "max_new_tasks": 3, "effective_max_new_tasks": 4, "new_tasks": 4, "permits": 1,
+            "fix_only": true,
+        });
+        let done = TaskCount { taken: 4, limit: 4, done: true };
+        assert_eq!(status(batch.clone()), Some(done));
+        batch["effective_max_new_tasks"] = 0.into();
+        assert_eq!(status(batch), None);
+        assert_eq!(status(Value::Null), None);
     }
 
     /// The tool a profile saves wins over the one Forager gives, so Forager

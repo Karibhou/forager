@@ -403,6 +403,11 @@ Report a security problem privately instead, as
 
 ## After you start
 
+A relay of an AI tool that does not say how much is left, such as Pi, takes a
+number of new tasks and then ends by itself. The **Status** page then says, for
+example, "Took its 3 new tasks". That is no error: choose **Start contributing**
+to let a relay take as many again.
+
 - [The quota reserve](using-forager.md#the-quota-reserve): how much of your AI
   subscription Forager keeps for you.
 - [When Forager refuses to start work](using-forager.md#when-forager-refuses-to-start-work):

@@ -195,6 +195,7 @@ fn relay_view_serialization() {
         version: "1.2.3".to_string(),
         role: None,
         model: None,
+        tasks: None,
     };
 
     let json = serde_json::to_string(&relay).unwrap();
@@ -236,6 +237,7 @@ fn forager_state_serialization() {
             version: "1.0.0".to_string(),
             role: None,
             model: None,
+            tasks: None,
         }),
         task: Some(TaskView {
             repository: "owner/repo".to_string(),

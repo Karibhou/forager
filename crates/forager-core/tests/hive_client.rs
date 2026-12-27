@@ -275,6 +275,7 @@ fn relay_status_maps_to_reasons_correctly() {
         isolation: Some("podman".to_string()),
         version: Some("1.2.0".to_string()),
         quota: None,
+        tasks: None,
     });
 
     let status = client.relay_status("test-hive").unwrap();

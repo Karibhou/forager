@@ -356,7 +356,7 @@ pub(super) fn log_stop_asked(name: Option<&str>, forager: Option<&str>, how: &st
 /// stop is in the warning [`Relay`] writes at that moment.
 fn log_stopped_by_check(name: Option<&str>, reason: &Reason) {
     let of = of_relay(name);
-    if *reason == Reason::relay_stopped() {
+    if matches!(reason, Reason::RelayStopped { .. } | Reason::TasksTaken { .. }) {
         info!("relay stop{of}: done, it was no longer running");
     } else {
         info!("relay stop{of}: done by Forager, {}", reason.code());
@@ -1565,6 +1565,7 @@ impl ServiceStateMachine {
         // The copy `begin_poll` left behind. Only a poll whose task crashed
         // still needs it; every other outcome brings the relay itself back.
         let backup = self.relay_backup.take();
+        let mut ended = false;
         match polled.default {
             Some(Ok((relay, Ok(Poll::Running(observation))))) => {
                 // A quit that finishes first is done once its task is: the
@@ -1601,7 +1602,10 @@ impl ServiceStateMachine {
                 }
                 self.quitting = false;
                 self.poll_failures = 0;
-                self.state.mode = Mode::NeedsAttention;
+                // A relay that took all its tasks was to end: nothing went
+                // wrong, and lending is over until the next Start.
+                ended = relay_stopped && matches!(reason, Reason::TasksTaken { .. });
+                self.state.mode = if ended { Mode::Idle } else { Mode::NeedsAttention };
                 self.state.reason = Some(reason);
                 self.state.task = None;
                 // A relay whose stop failed may still take work: it must not
@@ -1647,7 +1651,7 @@ impl ServiceStateMachine {
         self.hand_back_if_due().await;
         self.hand_back_named_if_due().await;
         self.continue_exit();
-        if quitting && !self.supervises() {
+        if (quitting || ended) && !self.supervises() {
             self.record_lending(false);
         }
         self.sync_relay_summaries();

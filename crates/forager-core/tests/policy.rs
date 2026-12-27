@@ -35,6 +35,7 @@ fn status(state: &str, quota: Option<RelayQuota>) -> RelayStatus {
         isolation: Some("podman".into()),
         version: Some("1.2.0".into()),
         quota,
+        tasks: None,
     }
 }
 

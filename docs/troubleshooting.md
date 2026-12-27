@@ -97,6 +97,17 @@ hivectl does not notice that Pi is not signed in: its relay runs, and says that
 there is no work. If that lasts, run `pi` in a terminal and check that it
 answers with the model you chose.
 
+### `TASKS_TAKEN` — "Took its 3 new tasks"
+
+The AI tool you lend does not say how much is left, so its relay takes a number
+of new tasks and then ends by itself. This is not an error. While one of its
+pull requests still waits for a fix, the relay stays up and does only that
+work.
+
+*What to do:* nothing, or choose **Start contributing** to let a relay take the
+same number again. Forager never does that by itself. For more tasks at a time,
+change **Stop after** in Preferences.
+
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 
 The sign-in Forager works through expired: either the GitHub one (used to

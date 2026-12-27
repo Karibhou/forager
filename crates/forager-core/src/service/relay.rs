@@ -1,7 +1,7 @@
 //! Start and supervise the relay through hivectl, and turn its status into
 //! Forager's state and reasons.
 
-use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus};
+use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, TaskCount};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{
@@ -109,6 +109,10 @@ pub struct Relay {
     contributor_paused: bool,
     /// hivectl advertised `relay.pause`, so the agent can be frozen.
     can_pause: bool,
+    /// The number of new tasks the relay was limited to, once it has taken
+    /// them all or runs the last. It then ends by itself, and hivectl says nothing of the
+    /// number any more.
+    took_all: Option<u32>,
 }
 
 impl Relay {
@@ -132,6 +136,7 @@ impl Relay {
             contributor_held: false,
             contributor_paused: false,
             can_pause: capabilities.hivectl_relay_pause,
+            took_all: None,
         }
     }
 
@@ -724,9 +729,22 @@ impl Relay {
         // which is not a missing container runtime. The stop is still asked
         // for, as before: it does nothing to a relay that has ended, and it
         // ends one that hivectl could not see for a moment.
+        // One that took all its tasks was going to end.
         if status.status == "stopped" {
-            return self.stop_for(hive, Reason::relay_stopped(), status.quota.as_ref());
+            let reason = self
+                .took_all
+                .map_or_else(Reason::relay_stopped, |tasks| Reason::tasks_taken(tasks, true));
+            return self.stop_for(hive, reason, status.quota.as_ref());
         }
+        // The relay writes its status just before it counts the task it has
+        // taken, and may end between two polls once that one is finished. So
+        // the last task is told by the one that is running.
+        let last_runs =
+            |tasks: &TaskCount| status.current_task.is_some() && tasks.taken + 1 >= tasks.limit;
+        self.took_all = status
+            .tasks
+            .filter(|tasks| tasks.done || last_runs(tasks))
+            .map(|tasks| tasks.limit);
         if policy::isolation(&status).is_none() {
             return self.stop_for(hive, Reason::runtime_missing(), status.quota.as_ref());
         }
@@ -1205,6 +1223,13 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
         (_, Some(quota)) => Some(quota),
         (reported, None) => reported.clone(),
     };
+    // The hive is not why a relay waits that has taken all its tasks.
+    let reason = match (reason, status.tasks) {
+        (None | Some(Reason::NoWork { .. }), Some(tasks)) if tasks.done => {
+            status.current_task.is_none().then(|| Reason::tasks_taken(tasks.limit, false))
+        }
+        (reason, _) => reason,
+    };
 
     let mode = if task.is_some()
         && matches!(
@@ -1272,6 +1297,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             // fills them in (`Relay::observe`).
             role: None,
             model: None,
+            tasks: status.tasks,
         },
         task,
         quota,

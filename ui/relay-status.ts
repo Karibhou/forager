@@ -4,7 +4,7 @@
 /// A reason as the service sends it: `{ "<Code>": { "action": "…" } }`.
 export type Reason = Record<
   string,
-  { action: string; which?: "github" | "claude"; what?: string; role?: string }
+  { action: string; which?: "github" | "claude"; what?: string; role?: string; tasks?: number }
 >;
 
 /// A relay start that takes longer than usual, as the service sends it.
@@ -16,6 +16,19 @@ export interface SlowStart {
   since: number;
   // How much of that image is downloaded, in bytes, when hivectl says so.
   pull?: { done: number; total: number } | null;
+}
+
+/// The new tasks of a relay that was started with a limit. `done`: it takes no
+/// more.
+export interface TaskCount {
+  taken: number;
+  limit: number;
+  done: boolean;
+}
+
+/// "1 new task", "3 new tasks".
+export function newTasks(count: number): string {
+  return `${count} new ${count === 1 ? "task" : "tasks"}`;
 }
 
 export interface RelayState {
@@ -30,6 +43,7 @@ export interface RelayState {
     role?: string | null;
     status?: unknown;
     model?: { model: string; effort: string } | null;
+    tasks?: TaskCount;
   } | null;
   // What Forager does by itself once the running task is done, when the
   // contributor asked for that. Missing after "No new tasks", which keeps the
@@ -41,6 +55,9 @@ export interface RelayState {
   relay_role?: string | null;
   // The AI tool Forager lends. A state without it is Claude Code's.
   tool?: string;
+  // After how many new tasks the next relay ends, 0 for no limit. Only there
+  // for a tool that does not say how much is left.
+  task_limit?: number;
   // The model and effort the joined hive's relay is given the next time it
   // starts, if a choice is saved for that hive.
   relay_model?: { model: string; effort: string } | null;
@@ -118,9 +135,11 @@ export function reasonText(reason: Reason): string {
       ? detail?.which === "github"
         ? "GitHub login expired"
         : "Claude Code login expired"
-      : code === "FeatureMissing"
-        ? (FEATURE_TEXT[detail?.what ?? ""] ?? REASON_TEXT.FeatureMissing)
-        : (REASON_TEXT[code] ?? code);
+      : code === "TasksTaken"
+        ? `Took its ${newTasks(detail?.tasks ?? 0)}`
+        : code === "FeatureMissing"
+          ? (FEATURE_TEXT[detail?.what ?? ""] ?? REASON_TEXT.FeatureMissing)
+          : (REASON_TEXT[code] ?? code);
   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
 }
 
