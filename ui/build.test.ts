@@ -33,3 +33,22 @@ test("the permissions screen lists the same permissions as the document", () => 
   assert.ok(screen.length > 0);
   assert.deepEqual(screen, document);
 });
+
+test("the permissions say what the setup checks run on the computer", () => {
+  for (const file of ["permissions.ts", "../docs/permissions.md"]) {
+    const text = readFileSync(new URL(file, ui), "utf8");
+    for (const part of [
+      "podman info, docker info and podman version",
+      "/etc/os-release",
+      "/run/ostree-booted",
+      "for hivectl and claude on your PATH and in ~/.local/bin",
+    ])
+      assert.ok(text.includes(part), `${file} does not name ${part}`);
+    assert.ok(!text.includes("podman version / docker version"), `${file} names the old checks`);
+  }
+});
+
+test("the prototype of the permissions does not say that all traffic is HTTPS", () => {
+  const page = readFileSync(new URL("prototype/app-permissions.html", ui), "utf8");
+  assert.doesNotMatch(page, /All traffic is HTTPS|HTTPS only/);
+});
