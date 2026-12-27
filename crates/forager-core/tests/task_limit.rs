@@ -99,6 +99,94 @@ async fn a_relay_without_a_reading_is_left_to_work() {
     assert_eq!(hive.get_relay_status().status, "ready");
 }
 
+/// A relay that was running already shows the limit it was started with, which
+/// need not be the saved one.
+#[tokio::test]
+async fn a_found_relay_shows_its_own_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    with_a_pi_relay(&hive, dir.path()).await;
+    let count = json!({"taken": 1, "limit": 5, "done": false});
+    relay_says(&hive, "ready", count.clone());
+    let found = adopt_running(hive.as_ref(), 20, None, "pi")
+        .unwrap()
+        .expect("the running relay is adopted");
+    let relay = serde_json::to_value(&found.observation.relay).unwrap();
+    assert_eq!(relay["tasks"], count);
+}
+
+/// A relay that took its tasks still fixes its own pull requests, and then
+/// ends by itself. That is no error, and only a Start gives it more tasks.
+#[tokio::test]
+async fn a_relay_that_took_its_tasks_ends_without_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_a_pi_relay(&hive, dir.path()).await;
+    relay_says(&hive, "idle", json!({"taken": 3, "limit": 3, "done": true}));
+    sm.poll_relay().await;
+    let state = shown(&sm);
+    assert_eq!((&state["mode"], &state["reason"]["TasksTaken"]["tasks"]), (&json!("Idle"), &json!(3)));
+    let action = state["reason"]["TasksTaken"]["action"].as_str().unwrap();
+    assert!(action.contains("its own pull requests"), "{action}");
+
+    // hivectl says nothing of the count once the relay has ended.
+    relay_says(&hive, "stopped", Value::Null);
+    sm.poll_relay().await;
+    let state = shown(&sm);
+    assert_eq!((&state["mode"], &state["relay"]["status"]), (&json!("Idle"), &json!("stopped")));
+    assert_eq!(state["reason"]["TasksTaken"]["tasks"], 3);
+    let action = state["reason"]["TasksTaken"]["action"].as_str().unwrap();
+    assert!(action.contains("Start"), "{action}");
+    // The next service does not say that lending was interrupted.
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(!written.contains("lending_for"), "{written}");
+
+    sm.poll_relay().await;
+    assert_eq!(hive.relay_start_calls(), 1, "Forager starts no other by itself");
+    relay_says(&hive, "ready", json!({"taken": 0, "limit": 3, "done": false}));
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, state["reason"].get("TasksTaken")), (None, None));
+    assert_eq!(hive.relay_start_calls(), 2);
+}
+
+/// hive counts a task late, and the relay may end between two polls once the
+/// last one is finished. That end is no error either.
+#[tokio::test]
+async fn an_end_right_after_the_last_task_is_no_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_a_pi_relay(&hive, dir.path()).await;
+    relay_says(&hive, "working", json!({"taken": 2, "limit": 3, "done": false}));
+    let mut working = serde_json::to_value(hive.get_relay_status()).unwrap();
+    working["current_task"] = json!({
+        "repository": "example/repo", "issue_or_pr": "7", "started_at": "2026-12-26T10:00:00Z",
+    });
+    hive.set_relay_status(serde_json::from_value(working.clone()).unwrap());
+    sm.poll_relay().await;
+    assert_eq!(shown(&sm)["mode"], "Working");
+    working["current_task"] = Value::Null;
+    hive.set_relay_status(serde_json::from_value(working).unwrap());
+    relay_says(&hive, "stopped", Value::Null);
+    sm.poll_relay().await;
+    let state = shown(&sm);
+    assert_eq!((&state["mode"], &state["reason"]["TasksTaken"]["tasks"]), (&json!("Idle"), &json!(3)));
+}
+
+/// One that ends before that still asks for attention.
+#[tokio::test]
+async fn a_relay_that_ends_before_its_limit_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_a_pi_relay(&hive, dir.path()).await;
+    relay_says(&hive, "idle", json!({"taken": 2, "limit": 3, "done": false}));
+    sm.poll_relay().await;
+    relay_says(&hive, "stopped", Value::Null);
+    sm.poll_relay().await;
+    let state = shown(&sm);
+    assert_eq!(state["mode"], "NeedsAttention");
+    assert!(state["reason"]["RelayStopped"].is_object(), "{}", state["reason"]);
+}
+
 /// Pi does not start without a model. What hivectl prints then says so only in
 /// the terms of its launcher.
 #[tokio::test]
