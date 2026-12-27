@@ -387,6 +387,7 @@ suggested action:
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
 | `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
+| `TASKS_TAKEN` | The relay took as many new tasks as it was started with. It ends by itself, or has ended. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
 | `HIVE_TOO_OLD` | Hive version below the minimum. |
@@ -518,8 +519,13 @@ not hold or stop its relay, and the window shows no usage. `Start` sets
 `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, and
 `HIVE_MAX_NEW_TASKS` to the number saved for the tool in `task_limits` (3
 when none is, not set for no limit), which the snapshot carries as
-`task_limit`. After the last task the relay takes only fixes to its own pull
-requests, then ends. Each start allows the whole number again.
+`task_limit`. The relay counts, not Forager: hivectl reports the count as
+`batch`, which the snapshot carries as `relay.tasks` and the `TASKS_TAKEN`
+reason names, so a relay that Forager adopts keeps the limit
+it was started with. After the last task the relay takes only fixes to its own
+pull requests, then ends. Forager remembers that it had taken them all, shows
+`TASKS_TAKEN` and does not start another: each start allows the whole number
+again, so only the contributor makes one.
 
 **Agent roles.** A relay can ask its hive for an agent role (hive's
 `HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings

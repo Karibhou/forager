@@ -207,6 +207,9 @@ pub struct RelayView {
     /// relay has none: hivectl does not say what it was started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<crate::settings::SavedModel>,
+    /// How many new tasks it has taken, when it was started with a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<crate::hive::TaskCount>,
 }
 
 /// Relay status from hivectl.

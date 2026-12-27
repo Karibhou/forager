@@ -1,7 +1,7 @@
 //! Start and supervise the relay through hivectl, and turn its status into
 //! Forager's state and reasons.
 
-use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus};
+use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, TaskCount};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{
@@ -109,6 +109,21 @@ pub struct Relay {
     contributor_paused: bool,
     /// hivectl advertised `relay.pause`, so the agent can be frozen.
     can_pause: bool,
+    /// The number of new tasks the relay was limited to, once it has taken
+    /// them all or runs the last. It then ends by itself, and hivectl says
+    /// nothing of the number any more.
+    reached_limit: Option<u32>,
+    /// The task that is running, as it was first read.
+    first_seen_task: Option<FirstSeenTask>,
+}
+
+/// A running task and the count of new tasks first read with it, which tells
+/// whether the count rose while the task ran.
+#[derive(Debug, Clone)]
+struct FirstSeenTask {
+    started_at: String,
+    /// [`TaskCount::taken`] in the first status that named the task.
+    taken: u32,
 }
 
 impl Relay {
@@ -132,6 +147,8 @@ impl Relay {
             contributor_held: false,
             contributor_paused: false,
             can_pause: capabilities.hivectl_relay_pause,
+            reached_limit: None,
+            first_seen_task: None,
         }
     }
 
@@ -727,9 +744,36 @@ impl Relay {
         // which is not a missing container runtime. The stop is still asked
         // for, as before: it does nothing to a relay that has ended, and it
         // ends one that hivectl could not see for a moment.
+        // One that took all its tasks was going to end.
         if status.status == "stopped" {
-            return self.stop_for(hive, Reason::relay_stopped(), status.quota.as_ref());
+            let reason = self
+                .reached_limit
+                .map_or_else(Reason::relay_stopped, |limit| Reason::tasks_taken(limit, true));
+            return self.stop_for(hive, reason, status.quota.as_ref());
         }
+        // The relay writes its status just before it counts the task it has
+        // taken, and may end between two polls once that one is finished. So
+        // the last task is told by the one that is running. A count that rose
+        // while that task runs includes it already. One that included it when
+        // it was first read cannot be told apart.
+        self.first_seen_task = match (&status.current_task, &status.tasks) {
+            (Some(task), Some(tasks)) => match self.first_seen_task.take() {
+                Some(seen) if seen.started_at == task.started_at => Some(seen),
+                _ => Some(FirstSeenTask {
+                    started_at: task.started_at.clone(),
+                    taken: tasks.taken,
+                }),
+            },
+            _ => None,
+        };
+        let taken_at_first = self.first_seen_task.as_ref().map(|seen| seen.taken);
+        let last_task_is_running = |tasks: &TaskCount| {
+            taken_at_first == Some(tasks.taken) && tasks.taken.saturating_add(1) >= tasks.limit
+        };
+        self.reached_limit = status
+            .tasks
+            .filter(|tasks| tasks.done || last_task_is_running(tasks))
+            .map(|tasks| tasks.limit);
         if policy::isolation(&status).is_none() {
             return self.stop_for(hive, Reason::runtime_missing(), status.quota.as_ref());
         }
@@ -1239,6 +1283,13 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
         (_, Some(quota)) => Some(quota),
         (reported, None) => reported.clone(),
     };
+    // The hive is not why a relay waits that has taken all its tasks.
+    let reason = match (reason, status.tasks) {
+        (None | Some(Reason::NoWork { .. }), Some(tasks)) if tasks.done => {
+            status.current_task.is_none().then(|| Reason::tasks_taken(tasks.limit, false))
+        }
+        (reason, _) => reason,
+    };
 
     let mode = if task.is_some()
         && matches!(
@@ -1306,6 +1357,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             // fills them in (`Relay::observe`).
             role: None,
             model: None,
+            tasks: status.tasks,
         },
         task,
         quota,

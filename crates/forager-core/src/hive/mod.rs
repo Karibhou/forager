@@ -111,6 +111,22 @@ pub struct RelayStatus {
     /// The relay's quota reading, when it reports one.
     #[serde(default)]
     pub quota: Option<RelayQuota>,
+    /// How many new tasks the relay has taken, when it was started with a
+    /// limit.
+    #[serde(default)]
+    pub tasks: Option<TaskCount>,
+}
+
+/// The new tasks of a relay that was started with a limit. Work on its own
+/// pull requests does not count.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct TaskCount {
+    /// May be without the task that is running: hive counts that one late.
+    pub taken: u32,
+    pub limit: u32,
+    /// The relay takes no more. It still works on its own pull requests until
+    /// none of them waits for it, and then ends by itself.
+    pub done: bool,
 }
 
 /// A percentage hivectl may print with a fraction (`42.5`, from a quota

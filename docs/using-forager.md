@@ -185,7 +185,8 @@ refuses to start, or stops, a relay when:
 - the relay does not run its tasks in a Podman, Docker or krun container;
 - the quota cannot be read, or the relay cannot be held at the reserve;
 - the relay ended by itself: its container exited, was killed or was stopped
-  from a terminal.
+  from a terminal. A relay that took all the new tasks it was started for ends
+  by itself too, which is no refusal but the `TASKS_TAKEN` reason.
 
 The window shows the reason in each case; the
 [troubleshooting page](troubleshooting.md) explains what each reason

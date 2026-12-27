@@ -195,6 +195,7 @@ impl Default for FakeState {
                     reset_seconds: None,
                     tool: Some("claude".to_string()),
                 }),
+                tasks: None,
             },
             hive_version: Some("1.2.0".to_string()),
             relay_status_names: Vec::new(),

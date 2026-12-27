@@ -1,6 +1,7 @@
 //! Stable reason codes with plain-language text and optional actions.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// A stable code plus plain-language text and an optional action.
 /// Every idle cause in the spec has exactly one reason code.
@@ -24,6 +25,15 @@ pub enum Reason {
     AgySignInNeeded { action: String },
     /// The AI tool has to be signed in to on this computer first.
     ToolSignInNeeded { action: String },
+    /// The relay took as many new tasks as it was started with. It works on
+    /// its own pull requests until it ends by itself, or it has ended.
+    TasksTaken {
+        /// The limit it was started with. The count hivectl reports may still
+        /// be one less while the last task runs.
+        #[serde(rename = "tasks")]
+        limit: u32,
+        action: String,
+    },
     /// Login expired (GitHub or AI tool).
     LoginExpired { which: LoginType, action: String },
     /// Model not accepted by the hive.
@@ -97,6 +107,7 @@ impl Reason {
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
             Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
             Reason::ToolSignInNeeded { .. } => "TOOL_SIGN_IN_NEEDED",
+            Reason::TasksTaken { .. } => "TASKS_TAKEN",
             Reason::LoginExpired { .. } => "LOGIN_EXPIRED",
             Reason::ModelNotAccepted { .. } => "MODEL_NOT_ACCEPTED",
             Reason::HiveTooOld { .. } => "HIVE_TOO_OLD",
@@ -116,8 +127,13 @@ impl Reason {
     }
 
     /// Get the plain-language text for display and screen readers.
-    pub fn text(&self) -> &'static str {
-        match self {
+    pub fn text(&self) -> Cow<'static, str> {
+        let text = match self {
+            Reason::TasksTaken { limit: 1, .. } => "Took its 1 new task",
+            // The only text that is not fixed.
+            Reason::TasksTaken { limit, .. } => {
+                return Cow::Owned(format!("Took its {limit} new tasks"));
+            }
             Reason::Paused { .. } => "Paused by you",
             Reason::NoWork { .. } => "No work available from the hive",
             Reason::HandedBack { .. } => "Paused too long; the task was handed back to the hive",
@@ -156,7 +172,8 @@ impl Reason {
             Reason::RoleRefused { .. } => "The hive refused this relay's agent role",
             Reason::LendingPausedAfterRestart { .. } => "Lending is paused after a restart",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
-        }
+        };
+        Cow::Borrowed(text)
     }
 
     /// Get the suggested action for the user, if any.
@@ -169,6 +186,7 @@ impl Reason {
             Reason::QuotaUnmeasurable { action } => Some(action),
             Reason::AgySignInNeeded { action } => Some(action),
             Reason::ToolSignInNeeded { action } => Some(action),
+            Reason::TasksTaken { action, .. } => Some(action),
             Reason::LoginExpired { action, .. } => Some(action),
             Reason::ModelNotAccepted { action } => Some(action),
             Reason::HiveTooOld { action } => Some(action),
@@ -233,6 +251,20 @@ impl Reason {
     pub fn tool_sign_in_needed(command: &str) -> Self {
         Reason::ToolSignInNeeded {
             action: format!("Run {command} in a terminal, then start again"),
+        }
+    }
+
+    /// Create a TasksTaken reason for a relay that took all the new tasks
+    /// its `limit` allows and still runs, or that has `ended`.
+    pub fn tasks_taken(limit: u32, ended: bool) -> Self {
+        let action = if ended {
+            "Choose Start contributing to let a relay take more"
+        } else {
+            "It still works on its own pull requests, then ends by itself. For more tasks, stop it and start again"
+        };
+        Reason::TasksTaken {
+            limit,
+            action: action.to_string(),
         }
     }
 
