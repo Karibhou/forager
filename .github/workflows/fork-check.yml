@@ -1,0 +1,38 @@
+name: Fork check 687
+on:
+  push:
+    branches: ['ci-687-*']
+permissions:
+  contents: read
+jobs:
+  rust-listed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --quiet --tag forager-ci --file ci/Containerfile ci
+      - name: offered_models, own_effort, tool_access
+        if: always()
+        run: docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --env CARGO_HOME=/tmp/cargo -v "$PWD:/w" -w /w forager-ci cargo test --locked --no-fail-fast -p forager-core --test offered_models --test own_effort --test tool_access
+      - name: session
+        if: always()
+        run: docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --env CARGO_HOME=/tmp/cargo -v "$PWD:/w" -w /w forager-ci cargo test --locked --no-fail-fast -p forager-core --test session
+  ui-listed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci && npx playwright install --with-deps webkit
+      - name: npm test
+        if: always()
+        run: npm run build && npm test
+      - name: playwright, listed files
+        if: always()
+        run: npx playwright test session tool-access tool-choice --retries=0 --workers=3 --reporter=line
