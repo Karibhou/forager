@@ -111,6 +111,17 @@ and whether it is online.
 - **Join** a hive to work for it. Some hives ask contributors to request
   access first: choose **Request access in the browser**, and join once the
   request is approved.
+- **Join a hive by its address** is for a hive that is not on the hub, such
+  as one you run yourself. Type the address its owner gave you and choose
+  **Find hive**. Forager shows what answers there before you join. Such a
+  hive gives work to an AI agent on your computer like any other, so join it
+  only if you know who runs it. `localhost` does not work, because the agent
+  runs in a container: use your computer's name or network address.
+- An address that starts with `http://` is not encrypted: others on the way
+  can read or change your sign-in for the hive, the tasks it sends and any
+  temporary GitHub key for them.
+  Forager warns you and connects only after you accept that. It remembers
+  this for the hive, until its address changes.
 - **Your hives** lists the hives you have already joined, including any you
   joined with hivectl directly.
 
@@ -209,9 +220,10 @@ A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
-The relays beside the hive's own run Claude Code, so choose Claude Code as the
-AI tool to use them. Relays with the same AI tool share one account, and each
-stops taking tasks at your quota reserve.
+Each relay you add has its own **AI tool**, chosen when you add it. hivectl
+adds one only for a tool that is installed on this computer. Relays with the
+same AI tool share one account, and each stops taking tasks at your quota
+reserve.
 
 ## Watching the AI at work
 
@@ -351,8 +363,9 @@ for the last 24 hours.
 
 The hive keeps this list, not Forager, so it also has what was done while the
 window was closed and by relays you run outside Forager. Forager finds it by
-your GitHub account, so you have to be signed in. A hive keeps a limited
-history: a busy one may not go back 30 days.
+your GitHub account, so you have to be signed in. When the hive's address starts
+with `http://`, accept that connection on the **Hives** page first. A hive keeps a
+limited history: a busy one may not go back 30 days.
 
 ## Sending feedback
 
