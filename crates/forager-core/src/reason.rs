@@ -27,7 +27,13 @@ pub enum Reason {
     ToolSignInNeeded { action: String },
     /// The relay took as many new tasks as it was started with. It works on
     /// its own pull requests until it ends by itself, or it has ended.
-    TasksTaken { tasks: u32, action: String },
+    TasksTaken {
+        /// The limit it was started with. The count hivectl reports may still
+        /// be one less while the last task runs.
+        #[serde(rename = "tasks")]
+        limit: u32,
+        action: String,
+    },
     /// Login expired (GitHub or AI tool).
     LoginExpired { which: LoginType, action: String },
     /// Model not accepted by the hive.
@@ -122,10 +128,11 @@ impl Reason {
 
     /// Get the plain-language text for display and screen readers.
     pub fn text(&self) -> Cow<'static, str> {
-        Cow::Borrowed(match self {
-            Reason::TasksTaken { tasks: 1, .. } => "Took its 1 new task",
-            Reason::TasksTaken { tasks, .. } => {
-                return Cow::Owned(format!("Took its {tasks} new tasks"));
+        let text = match self {
+            Reason::TasksTaken { limit: 1, .. } => "Took its 1 new task",
+            // The only text that is not fixed.
+            Reason::TasksTaken { limit, .. } => {
+                return Cow::Owned(format!("Took its {limit} new tasks"));
             }
             Reason::Paused { .. } => "Paused by you",
             Reason::NoWork { .. } => "No work available from the hive",
@@ -165,7 +172,8 @@ impl Reason {
             Reason::RoleRefused { .. } => "The hive refused this relay's agent role",
             Reason::LendingPausedAfterRestart { .. } => "Lending is paused after a restart",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
-        })
+        };
+        Cow::Borrowed(text)
     }
 
     /// Get the suggested action for the user, if any.
@@ -246,16 +254,16 @@ impl Reason {
         }
     }
 
-    /// Create a TasksTaken reason for a relay that took `tasks` new tasks and
-    /// still runs, or that has `ended`.
-    pub fn tasks_taken(tasks: u32, ended: bool) -> Self {
+    /// Create a TasksTaken reason for a relay that took all the new tasks
+    /// its `limit` allows and still runs, or that has `ended`.
+    pub fn tasks_taken(limit: u32, ended: bool) -> Self {
         let action = if ended {
             "Choose Start contributing to let a relay take more"
         } else {
             "It still works on its own pull requests, then ends by itself. For more tasks, stop it and start again"
         };
         Reason::TasksTaken {
-            tasks,
+            limit,
             action: action.to_string(),
         }
     }
