@@ -187,6 +187,74 @@ async fn a_relay_that_ends_before_its_limit_is_an_error() {
     assert!(state["reason"]["RelayStopped"].is_object(), "{}", state["reason"]);
 }
 
+/// The same status with a task that runs since `started_at`.
+fn relay_works(hive: &FakeHiveClient, started_at: &str, tasks: Value) {
+    relay_says(hive, "working", tasks);
+    let mut working = serde_json::to_value(hive.get_relay_status()).unwrap();
+    working["current_task"] = json!({
+        "repository": "example/repo", "issue_or_pr": "7", "started_at": started_at,
+    });
+    hive.set_relay_status(serde_json::from_value(working).unwrap());
+}
+
+/// The relay has ended, and hivectl says nothing of its task or count.
+fn relay_ends(hive: &FakeHiveClient) {
+    let mut ended = serde_json::to_value(hive.get_relay_status()).unwrap();
+    ended["current_task"] = Value::Null;
+    hive.set_relay_status(serde_json::from_value(ended).unwrap());
+    relay_says(hive, "stopped", Value::Null);
+}
+
+/// The count may rise while a task runs. It then includes that task, so the
+/// second of three is not the last, and an end during it is an error.
+#[tokio::test]
+async fn an_end_during_the_second_to_last_task_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_a_pi_relay(&hive, dir.path()).await;
+    for taken in [1, 2, 2] {
+        let count = json!({"taken": taken, "limit": 3, "done": false});
+        relay_works(&hive, "2026-12-26T10:00:00Z", count);
+        sm.poll_relay().await;
+    }
+    relay_ends(&hive);
+    sm.poll_relay().await;
+    let state = shown(&sm);
+    assert_eq!(state["mode"], "NeedsAttention");
+    assert!(state["reason"]["RelayStopped"].is_object(), "{}", state["reason"]);
+}
+
+/// The last task is still told when it follows the one before it between two
+/// polls, with the same count.
+#[tokio::test]
+async fn the_last_task_right_after_another_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_a_pi_relay(&hive, dir.path()).await;
+    for (started_at, taken) in
+        [("2026-12-26T10:00:00Z", 1), ("2026-12-26T10:00:00Z", 2), ("2026-12-26T11:00:00Z", 2)]
+    {
+        relay_works(&hive, started_at, json!({"taken": taken, "limit": 3, "done": false}));
+        sm.poll_relay().await;
+    }
+    relay_ends(&hive);
+    sm.poll_relay().await;
+    let state = shown(&sm);
+    assert_eq!((&state["mode"], &state["reason"]["TasksTaken"]["tasks"]), (&json!("Idle"), &json!(3)));
+}
+
+/// The largest count hivectl can report does not overflow.
+#[tokio::test]
+async fn the_largest_count_does_not_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_a_pi_relay(&hive, dir.path()).await;
+    let count = json!({"taken": u32::MAX, "limit": u32::MAX, "done": false});
+    relay_works(&hive, "2026-12-26T10:00:00Z", count);
+    sm.poll_relay().await;
+    assert_eq!(shown(&sm)["mode"], "Working");
+}
+
 /// The relay taken over need not run the tool that is selected: a reading it
 /// does report holds it at the reserve.
 #[tokio::test]

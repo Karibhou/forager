@@ -113,6 +113,9 @@ pub struct Relay {
     /// them all or runs the last. It then ends by itself, and hivectl says nothing of the
     /// number any more.
     took_all: Option<u32>,
+    /// The start of the task that is running, and the number of new tasks
+    /// first read with it.
+    first_count: Option<(String, u32)>,
 }
 
 impl Relay {
@@ -137,6 +140,7 @@ impl Relay {
             contributor_paused: false,
             can_pause: capabilities.hivectl_relay_pause,
             took_all: None,
+            first_count: None,
         }
     }
 
@@ -741,9 +745,22 @@ impl Relay {
         }
         // The relay writes its status just before it counts the task it has
         // taken, and may end between two polls once that one is finished. So
-        // the last task is told by the one that is running.
-        let last_runs =
-            |tasks: &TaskCount| status.current_task.is_some() && tasks.taken + 1 >= tasks.limit;
+        // the last task is told by the one that is running. A count that rose
+        // while that task runs includes it already. One that included it when
+        // it was first read cannot be told apart.
+        self.first_count = match (&status.current_task, &status.tasks) {
+            (Some(task), Some(tasks)) => match self.first_count.take() {
+                Some((started_at, first)) if started_at == task.started_at => {
+                    Some((started_at, first))
+                }
+                _ => Some((task.started_at.clone(), tasks.taken)),
+            },
+            _ => None,
+        };
+        let first = self.first_count.as_ref().map(|(_, first)| *first);
+        let last_runs = |tasks: &TaskCount| {
+            first == Some(tasks.taken) && tasks.taken.saturating_add(1) >= tasks.limit
+        };
         self.took_all = status
             .tasks
             .filter(|tasks| tasks.done || last_runs(tasks))

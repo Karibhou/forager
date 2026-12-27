@@ -121,7 +121,7 @@ pub struct RelayStatus {
 /// pull requests does not count.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct TaskCount {
-    /// Without the task that is running: hive counts that one late.
+    /// May be without the task that is running: hive counts that one late.
     pub taken: u32,
     pub limit: u32,
     /// The relay takes no more. It still works on its own pull requests until
