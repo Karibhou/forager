@@ -294,7 +294,8 @@ table below. A failed stop also puts Forager in a needs-attention state, which
 stays until the relay stops ([`RELAY_STOP_FAILED`](#relay_stop_failed--the-relay-could-not-be-stopped-it-may-still-take-work)).
 A failed "No new tasks" does so without a reason code, and only until the next
 poll (about 15 seconds later) shows what the relay is actually doing, so act on
-the notice when you see it. Forager retries neither by itself. A failed start moves
+the notice when you see it. Forager retries neither by itself, except the stop
+after "Finish the current task, then quit". A failed start moves
 Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
 `ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). A failed
 pause only shows the notice and leaves the state unchanged. A failed resume

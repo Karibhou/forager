@@ -105,6 +105,42 @@ async fn the_warning_stays_until_the_relay_stops() {
     assert_eq!(shown(&sm)[0], ("Idle".to_string(), None));
 }
 
+/// A check that tries to stop the relays itself, and cannot either, does not
+/// replace the warning, and the task under it still holds back another hive.
+#[tokio::test]
+async fn another_stop_that_fails_keeps_the_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_two_relays(&hive, dir.path()).await;
+    give_tasks(&hive);
+    sm.poll_relay().await;
+    send(&mut sm, json!({"type": "Quit", "finish_first": false})).await;
+    assert_eq!(shown(&sm), warned());
+
+    // hivectl does not see the relays for a moment, so the check stops them.
+    let running = hive.get_relay_status();
+    let mut ended = running.clone();
+    ended.status = "stopped".to_string();
+    hive.set_relay_status(ended.clone());
+    hive.set_named_relay_status("bees-review", ended.clone());
+    sm.poll_relay().await;
+    assert_eq!(shown(&sm), warned(), "after a check that could not stop them");
+    assert!(sm.join_refusal("other-hive").is_some());
+
+    hive.set_relay_status(running.clone());
+    hive.set_named_relay_status("bees-review", running);
+    sm.poll_relay().await;
+    assert_eq!(shown(&sm), warned(), "after the relays are seen again");
+
+    // Once such a stop goes through, the warning is over.
+    hive.clear_fail("relay_stop");
+    hive.set_relay_status(ended.clone());
+    hive.set_named_relay_status("bees-review", ended);
+    sm.poll_relay().await;
+    assert_eq!(shown(&sm)[0], ("NeedsAttention".to_string(), None));
+    assert_eq!(shown(&sm)[1].1, None);
+}
+
 #[tokio::test]
 async fn pause_and_resume_end_the_warning() {
     let dir = tempfile::tempdir().unwrap();
@@ -133,6 +169,7 @@ async fn a_task_under_the_warning_can_still_finish() {
         let dir = tempfile::tempdir().unwrap();
         let hive = Arc::new(FakeHiveClient::new());
         let mut sm = with_two_relays(&hive, dir.path()).await;
+        let idle = hive.get_relay_status();
         give_tasks(&hive);
         sm.poll_relay().await;
         send(&mut sm, json!({"type": "Quit", "finish_first": false})).await;
@@ -141,6 +178,17 @@ async fn a_task_under_the_warning_can_still_finish() {
         assert_eq!(shown(&sm), warned());
 
         assert!(sm.join_refusal("other-hive").is_some());
+
+        // Nor while the relay takes no new tasks: this one still runs. With
+        // only the hive's own relay busy, nothing else refuses.
+        hive.set_named_relay_status("bees-review", idle.clone());
+        sm.poll_relay().await;
+        assert_eq!(send(&mut sm, json!({"type": "NoNewTasks"})).await, None);
+        assert!(sm.join_refusal("other-hive").is_some(), "with no new tasks");
+        assert_eq!(send(&mut sm, json!({"type": "AllowNewTasks"})).await, None);
+        give_tasks(&hive);
+        sm.poll_relay().await;
+        assert_eq!(shown(&sm), warned(), "after no new tasks");
 
         hive.clear_fail("relay_stop");
         let mut stop = json!({"type": "Quit", "finish_first": true});
