@@ -333,7 +333,8 @@ What you can do here:
   still running, until you turn it off again.
 - **Stop contributing** stops the relay. With a task running, you choose
   between finishing it first and handing it back to the hive now. **Keep
-  contributing** takes back a stop that waits for its task.
+  contributing** takes back a stop that waits for its task. If the relay could
+  not be stopped, the page says so until it is.
 - **Open session** shows the AI at work: see
   [Watching the AI at work](#watching-the-ai-at-work).
 - **Quit Forager**, in the sidebar, stops every relay and closes Forager.

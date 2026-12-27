@@ -399,6 +399,7 @@ suggested action:
 | `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
 | `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |
 | `RELAY_STOPPED` | The relay is no longer running although Forager did not stop it. |
+| `RELAY_STOP_FAILED` | Forager could not stop the relay, which may still take work. Shown until the relay stops, or is paused and resumed. |
 | `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
 | `ROLE_REFUSED` | The hive refused the agent role the relay asked for; the action says why and what to ask the hive's owner for. |
@@ -465,7 +466,7 @@ contributor chose to stop, so the next service must not go on with it. An
 ones too (`left_running` in the settings), and `adopt_orphaned_relay` stops
 those before it looks for a relay to adopt. One of the hive's own that still
 does not stop is adopted, so that its quota is watched, and shown as
-`NeedsAttention` with a `RELAY_STOP_FAILED` error; a named one stays on the
+`NeedsAttention` with the reason `RELAY_STOP_FAILED`, which the polls keep; a named one stays on the
 list for the next service. A start takes its relay off the list.
 
 **The named relays come back after a restart too.** While they run, the service

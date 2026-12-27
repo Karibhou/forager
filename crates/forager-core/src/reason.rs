@@ -55,6 +55,8 @@ pub enum Reason {
     RelayStatusUnreadable { action: String },
     /// The relay is no longer running although Forager did not stop it.
     RelayStopped { action: String },
+    /// Forager could not stop the relay, which may still take work.
+    RelayStopFailed { action: String },
     /// Forager's own check on the relay crashed, so what the window shows
     /// may be stale. The relay stays supervised; the display recovers once a
     /// check succeeds again.
@@ -118,6 +120,7 @@ impl Reason {
             Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
             Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
             Reason::RelayStopped { .. } => "RELAY_STOPPED",
+            Reason::RelayStopFailed { .. } => "RELAY_STOP_FAILED",
             Reason::RelaySupervisionCrashed { .. } => "RELAY_SUPERVISION_CRASHED",
             Reason::RelayStartFailed { .. } => "RELAY_START_FAILED",
             Reason::RoleRefused { .. } => "ROLE_REFUSED",
@@ -165,6 +168,9 @@ impl Reason {
                 "Cannot read the relay's status; the display may be stale"
             }
             Reason::RelayStopped { .. } => "The relay stopped",
+            Reason::RelayStopFailed { .. } => {
+                "The relay could not be stopped; it may still take work"
+            }
             Reason::RelaySupervisionCrashed { .. } => {
                 "Checking the relay crashed; the display may be stale"
             }
@@ -197,6 +203,7 @@ impl Reason {
             Reason::HiveUnreachable { action } => Some(action),
             Reason::RelayStatusUnreadable { action } => Some(action),
             Reason::RelayStopped { action } => Some(action),
+            Reason::RelayStopFailed { action } => Some(action),
             Reason::RelaySupervisionCrashed { action } => Some(action),
             Reason::RelayStartFailed { action } => Some(action),
             Reason::RoleRefused { action, .. } => Some(action),
@@ -352,6 +359,14 @@ impl Reason {
     pub fn relay_stopped() -> Self {
         Reason::RelayStopped {
             action: "Click Start to run it again".to_string(),
+        }
+    }
+
+    /// Create a RelayStopFailed reason. `button` is what the page of that
+    /// relay calls the control that stops it.
+    pub fn relay_stop_failed(button: &str) -> Self {
+        Reason::RelayStopFailed {
+            action: format!("Choose {button} to try again"),
         }
     }
 
