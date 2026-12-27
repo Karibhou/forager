@@ -95,6 +95,10 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         (_, Some(Reason::NoWork { .. })) if state.mode == Mode::Idle && relay_stopped => {
             Some("Not contributing; the relay is stopped".to_string())
         }
+        // Said below, with what it holds up.
+        (_, Some(Reason::RelayStopFailed { .. })) if state.after_task == Some(AfterTask::Quit) => {
+            None
+        }
         (_, Some(reason)) => Some(reason.text().to_string()),
         _ => None,
     };
@@ -108,7 +112,8 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         Some(AfterTask::Stop) => format!("{summary} (stopping when the task is done)"),
         // The task is done, and its relay could not be stopped.
         Some(AfterTask::Quit)
-            if state.mode == Mode::NeedsAttention && state.reason.is_none() =>
+            if state.mode == Mode::NeedsAttention
+                && matches!(state.reason, None | Some(Reason::RelayStopFailed { .. })) =>
         {
             format!("{summary} (cannot quit: a relay did not stop)")
         }

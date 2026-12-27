@@ -107,6 +107,7 @@ const REASON_TEXT: Record<string, string> = {
   HiveUnreachable: "Could not reach the hive",
   RelayStatusUnreadable: "Cannot read the relay's status; the display may be stale",
   RelayStopped: "The relay stopped",
+  RelayStopFailed: "The relay could not be stopped; it may still take work",
   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   RelayStartFailed: "The relay could not be started",
   RoleRefused: "The hive refused this relay's agent role",
@@ -190,7 +191,11 @@ export function quitBlocked(state: RelaysState): boolean {
   const relays = [state, ...(state.relays ?? [])];
   return (
     state.after_task === "Quit" &&
-    relays.some((relay) => relay.mode === "NeedsAttention" && relay.reason === null)
+    relays.some(
+      (relay) =>
+        relay.mode === "NeedsAttention" &&
+        (relay.reason === null || "RelayStopFailed" in relay.reason),
+    )
   );
 }
 

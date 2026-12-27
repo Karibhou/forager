@@ -221,6 +221,16 @@ impl NamedRelay {
     fn chosen(&self) -> bool {
         self.before_no_new_tasks.is_some() || self.quitting || self.view.mode == Mode::Paused
     }
+
+    /// Whether the warning is shown that this relay could not be stopped.
+    fn stop_failed(&self) -> bool {
+        stop_failed(self.view.mode, &self.view.reason)
+    }
+
+    /// Whether this relay has a task that a stop could let finish.
+    fn busy(&self) -> bool {
+        busy(self.view.mode, &self.view.reason, self.view.task.is_some())
+    }
 }
 
 /// Which relay a start that runs outside the state lock is for, fixed when
@@ -354,6 +364,19 @@ fn back_to_work(mode: &mut Mode, reason: &mut Option<Reason>, has_task: bool) {
     }
     *mode = if has_task { Mode::Working } else { Mode::Idle };
     *reason = None;
+}
+
+/// Whether the warning is shown that the relay could not be stopped. A poll
+/// keeps it: the relay may still take work until it stops.
+fn stop_failed(mode: Mode, reason: &Option<Reason>) -> bool {
+    mode == Mode::NeedsAttention && matches!(reason, Some(Reason::RelayStopFailed { .. }))
+}
+
+/// Whether a relay shown so has a task that a stop could let finish. The task
+/// goes on under the warning that the relay could not be stopped.
+fn busy(mode: Mode, reason: &Option<Reason>, has_task: bool) -> bool {
+    matches!(mode, Mode::Working | Mode::Paused | Mode::Draining)
+        || (has_task && stop_failed(mode, reason))
 }
 
 /// The relay a log line is about, as the `lending` lines name it: nothing for
@@ -1598,7 +1621,7 @@ impl ServiceStateMachine {
     /// contributor had started it.
     async fn still_running_after_quit(&mut self) {
         self.state.mode = Mode::NeedsAttention;
-        self.state.reason = None;
+        self.state.reason = Some(Reason::relay_stop_failed("Stop contributing"));
         self.broadcast_state().await;
         self.outbox.push(Event::Error {
             code: "RELAY_STOP_FAILED".to_string(),
@@ -1653,13 +1676,18 @@ impl ServiceStateMachine {
     }
 
     /// Show what the relay is doing. A pause, a "no new tasks" or a quit
-    /// the contributor chose keeps its mode and reason.
+    /// the contributor chose keeps its mode and reason, and so does the
+    /// warning that the relay could not be stopped.
     fn apply_observation(&mut self, observation: Observation) {
         self.state.relay = Some(observation.relay);
         self.state.task = observation.task;
         self.state.quota = observation.quota;
         self.state.hold_deadline = observation.hold_deadline;
-        if self.before_no_new_tasks.is_none() && !self.quitting && self.state.mode != Mode::Paused {
+        if self.before_no_new_tasks.is_none()
+            && !self.quitting
+            && self.state.mode != Mode::Paused
+            && !stop_failed(self.state.mode, &self.state.reason)
+        {
             self.state.mode = observation.mode;
             self.state.reason = observation.reason;
         }
@@ -1754,9 +1782,13 @@ impl ServiceStateMachine {
                 // A relay that took all its tasks was to end: nothing went
                 // wrong, and lending is over until the next Start.
                 ended = relay_stopped && matches!(reason, Reason::TasksTaken { .. });
-                self.state.mode = if ended { Mode::Idle } else { Mode::NeedsAttention };
-                self.state.reason = Some(reason);
-                self.state.task = None;
+                // The warning that the relay could not be stopped is kept,
+                // and its task still counts, when this stop failed as well.
+                if relay_stopped || !stop_failed(self.state.mode, &self.state.reason) {
+                    self.state.mode = if ended { Mode::Idle } else { Mode::NeedsAttention };
+                    self.state.reason = Some(reason);
+                    self.state.task = None;
+                }
                 // A relay whose stop failed may still take work: it must not
                 // be shown as stopped, and it stays supervised, so the next
                 // poll holds or stops it again.
@@ -1787,8 +1819,12 @@ impl ServiceStateMachine {
                 if let Some(relay) = backup {
                     self.relay = Some(relay);
                 }
-                self.state.mode = Mode::NeedsAttention;
-                self.state.reason = Some(Reason::relay_supervision_crashed());
+                // The warning that the relay could not be stopped asks for
+                // it already, and still holds.
+                if !stop_failed(self.state.mode, &self.state.reason) {
+                    self.state.mode = Mode::NeedsAttention;
+                    self.state.reason = Some(Reason::relay_supervision_crashed());
+                }
             }
             None => {}
         }
@@ -1840,7 +1876,7 @@ impl ServiceStateMachine {
                 // A mode the contributor chose — a pause, a "no new tasks"
                 // drain, a quit that finishes first — is kept, as
                 // `apply_observation` keeps it for the hive's own relay.
-                if !entry.chosen() {
+                if !entry.chosen() && !entry.stop_failed() {
                     entry.view.mode = observation.mode;
                     entry.view.reason = observation.reason;
                 }
@@ -1874,9 +1910,13 @@ impl ServiceStateMachine {
                     // supervised, so the next poll holds or stops it again.
                     let entry = &mut self.named[position];
                     entry.relay = relay;
-                    entry.view.mode = Mode::NeedsAttention;
-                    entry.view.reason = Some(reason);
-                    entry.view.task = None;
+                    // The warning about an earlier stop that failed is kept,
+                    // as the hive's own relay's branch keeps it.
+                    if !entry.stop_failed() {
+                        entry.view.mode = Mode::NeedsAttention;
+                        entry.view.reason = Some(reason);
+                        entry.view.task = None;
+                    }
                 }
             }
             Ok((relay, Err(e))) => {
@@ -1885,7 +1925,7 @@ impl ServiceStateMachine {
                 let failures = self.named[position].poll_failures.saturating_add(1);
                 let entry = &mut self.named[position];
                 entry.poll_failures = failures;
-                if failures >= POLL_FAILURES_BEFORE_ATTENTION {
+                if failures >= POLL_FAILURES_BEFORE_ATTENTION && !entry.stop_failed() {
                     // A mode the contributor chose is kept, as
                     // `status_unreadable` keeps it for the hive's own
                     // relay: Resume and the "no new tasks" box still act
@@ -1906,8 +1946,10 @@ impl ServiceStateMachine {
                     self.named[position].relay = relay;
                 }
                 let entry = &mut self.named[position];
-                entry.view.mode = Mode::NeedsAttention;
-                entry.view.reason = Some(Reason::relay_supervision_crashed());
+                if !entry.stop_failed() {
+                    entry.view.mode = Mode::NeedsAttention;
+                    entry.view.reason = Some(Reason::relay_supervision_crashed());
+                }
             }
         }
     }
@@ -1931,7 +1973,7 @@ impl ServiceStateMachine {
         }
         let entry = &mut self.named[position];
         entry.view.mode = Mode::NeedsAttention;
-        entry.view.reason = None;
+        entry.view.reason = Some(Reason::relay_stop_failed("Stop"));
         self.outbox.push(Event::Error {
             code: "RELAY_STOP_FAILED".to_string(),
             text: format!(
@@ -1951,7 +1993,10 @@ impl ServiceStateMachine {
     /// box still act on it; only the reason says the status is unreadable.
     fn status_unreadable(&mut self) {
         self.poll_failures = self.poll_failures.saturating_add(1);
-        if self.poll_failures >= POLL_FAILURES_BEFORE_ATTENTION {
+        // The warning that the relay could not be stopped says more.
+        if self.poll_failures >= POLL_FAILURES_BEFORE_ATTENTION
+            && !stop_failed(self.state.mode, &self.state.reason)
+        {
             let chosen = self.state.mode == Mode::Paused
                 || self.before_no_new_tasks.is_some()
                 || self.quitting;
@@ -2345,10 +2390,7 @@ impl ServiceStateMachine {
         // hive's own; the poll stops each once its task is done.
         if let Some(client) = self.hive_client.clone() {
             for position in (0..self.named.len()).rev() {
-                let busy = matches!(
-                    self.named[position].view.mode,
-                    Mode::Working | Mode::Paused | Mode::Draining
-                );
+                let busy = self.named[position].busy();
                 if finish_first && busy {
                     let entry = &mut self.named[position];
                     if !entry.quitting {
@@ -2377,10 +2419,7 @@ impl ServiceStateMachine {
         // showed for it: a ready relay with no task in flight rests in
         // Idle but still takes work until it is stopped, so a quit that
         // skips it leaves it running unsupervised.
-        let busy = matches!(
-            self.state.mode,
-            Mode::Working | Mode::Paused | Mode::Draining
-        );
+        let busy = busy(self.state.mode, &self.state.reason, self.state.task.is_some());
         if busy || self.relay.is_some() {
             self.before_no_new_tasks = None;
             if finish_first && busy && self.relay.is_some() {
@@ -2663,7 +2702,7 @@ impl ServiceStateMachine {
                 // later polls keep watching what it does.
                 self.relay = Some(relay);
                 self.state.mode = Mode::NeedsAttention;
-                self.state.reason = None;
+                self.state.reason = Some(Reason::relay_stop_failed("Stop contributing"));
                 self.outbox.push(Event::Error {
                     code: "RELAY_STOP_FAILED".to_string(),
                     text: "The relay could not be stopped; it may still take work".to_string(),
@@ -2672,7 +2711,7 @@ impl ServiceStateMachine {
             Err(e) => {
                 warn!("Stopping the relay failed: {}", e);
                 self.state.mode = Mode::NeedsAttention;
-                self.state.reason = None;
+                self.state.reason = Some(Reason::relay_stop_failed("Stop contributing"));
                 self.outbox.push(Event::Error {
                     code: "RELAY_STOP_FAILED".to_string(),
                     text: "The relay could not be stopped; it may still take work".to_string(),
@@ -2873,10 +2912,7 @@ impl ServiceStateMachine {
         let Some(client) = self.hive_client.clone() else {
             return Ok(());
         };
-        let busy = matches!(
-            self.named[position].view.mode,
-            Mode::Working | Mode::Paused | Mode::Draining
-        );
+        let busy = self.named[position].busy();
         if busy && finish_first {
             // Drain the relay: the task running finishes, no new one starts,
             // and the poll stops the relay once it is done. A paused task is
@@ -3644,21 +3680,25 @@ impl ServiceStateMachine {
         }
 
         // A drain that "no new tasks" started from an idle service has no
-        // task to carry on.
+        // task to carry on. One started under the warning that the relay
+        // could not be stopped may have one.
         let idle_drain = matches!(
-            self.before_no_new_tasks,
-            Some((Mode::Idle | Mode::NeedsAttention, _))
+            &self.before_no_new_tasks,
+            Some((mode @ (Mode::Idle | Mode::NeedsAttention), reason))
+                if !busy(*mode, reason, self.state.task.is_some())
         );
         let busy = match self.state.mode {
             Mode::Working | Mode::Paused => true,
             Mode::Draining => !idle_drain,
-            Mode::Idle | Mode::NeedsAttention => false,
+            Mode::Idle | Mode::NeedsAttention => {
+                busy(self.state.mode, &self.state.reason, self.state.task.is_some())
+            }
         };
         // A named relay with a task in flight holds a switch back just as
         // much: its work would carry on without the new hive's consent.
         let named_busy = self.named.iter().any(|entry| {
             matches!(entry.view.mode, Mode::Working | Mode::Paused)
-                || (entry.view.mode == Mode::Draining && entry.view.task.is_some())
+                || (entry.view.task.is_some() && entry.busy())
         });
         let current = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
         if (busy || named_busy) && current.is_some_and(|name| !name.eq_ignore_ascii_case(hive)) {
@@ -6550,6 +6590,40 @@ mod tests {
         assert!(hive.inner.relay_status_names().len() > asked);
         assert_eq!(sm.state.mode, Mode::Working);
         assert_ne!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
+    }
+
+    /// A check that crashes does not end the warning that the relays could
+    /// not be stopped: the next good check would show them as if they were.
+    #[tokio::test]
+    async fn a_crashed_poll_keeps_the_warning_that_a_stop_failed() {
+        let hive = Arc::new(PanickingPoll {
+            inner: FakeHiveClient::new(),
+            crash: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut sm = ready_machine().with_hive(hive.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&hive.inner, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        hive.inner
+            .set_fail("relay_stop", HiveError::Other("hivectl refused".into()));
+        sm.handle_command(ServiceCommand::Quit {
+            finish_first: false,
+        })
+        .await
+        .unwrap();
+
+        for crash in [true, false] {
+            hive.crash.store(crash, std::sync::atomic::Ordering::Relaxed);
+            sm.poll_relay().await;
+            assert!(sm.relay.is_some(), "the supervised relay was orphaned");
+            assert!(stop_failed(sm.state.mode, &sm.state.reason), "crash: {crash}");
+            assert!(sm.named[0].stop_failed(), "crash: {crash}");
+        }
     }
 
     #[tokio::test]

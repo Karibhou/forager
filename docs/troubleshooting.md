@@ -220,6 +220,18 @@ it, so no work is running.
 again. If it stops again right away, capture the log (see
 [diagnostics](#diagnostics)) and file a bug.
 
+### `RELAY_STOP_FAILED` — "The relay could not be stopped; it may still take work"
+
+You stopped a relay, chose another hive or quit Forager, and `hivectl` did not
+stop the relay. Forager goes on watching it, and this stays on the page until
+the relay has stopped.
+
+*What to do:* choose **Stop contributing** on the Status page again, or **Stop**
+for a relay on the Your relays page. If it keeps failing, run
+`hivectl relay stop <name>` in a terminal, with the name the window shows: it
+says what `hivectl` itself sees. To keep the relay instead, choose **Pause** and
+then **Resume**.
+
 ### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
 
 Forager's own check on the relay crashed during a poll, so what the window
@@ -278,11 +290,12 @@ first — it may already be fixed.
 
 Besides the reason states above, relay operations can fail outright.
 Each shows an error notice: a line in the window with the words in the
-table below. Stop and "No new tasks" failures also put
-Forager in a needs-attention state without a reason code. Forager does not
-retry them: the relay stays supervised and may keep taking work, and the
-next poll (about 15 seconds later) replaces the needs-attention state with
-what the relay is actually doing, so act on the notice when you see it. A failed start moves
+table below. A failed stop also puts Forager in a needs-attention state, which
+stays until the relay stops ([`RELAY_STOP_FAILED`](#relay_stop_failed--the-relay-could-not-be-stopped-it-may-still-take-work)).
+A failed "No new tasks" does so without a reason code, and only until the next
+poll (about 15 seconds later) shows what the relay is actually doing, so act on
+the notice when you see it. Forager retries neither by itself, except the stop
+after "Finish the current task, then quit". A failed start moves
 Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
 `ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). A failed
 pause only shows the notice and leaves the state unchanged. A failed resume
