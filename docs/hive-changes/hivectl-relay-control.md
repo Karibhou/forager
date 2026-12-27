@@ -61,9 +61,18 @@ fields are only ever added within a `schema` major version):
   "isolation": { "runtime": "podman", "rootless": true, "capabilities_dropped": true },
   "task": { "id": "ct-...", "repo": "owner/repo", "number": 123, "kind": "issue", "title": "...",
             "started_at": "RFC 3339", "paused_at": "RFC 3339 or null", "hold_deadline": "RFC 3339 or null" },
-  "quota": { "source": "automatic | file | unprovisioned", "left_percent": 42, "reserve_percent": 20 }
+  "quota": { "source": "automatic | file | unprovisioned", "left_percent": 42, "reserve_percent": 20 },
+  "batch": { "new_tasks": 1, "effective_max_new_tasks": 3, "fix_only": false }
 }
 ```
+
+A relay started with a limit on its new tasks carries its `batch`:
+`new_tasks` is how many it has taken, without the task that is running,
+which hive counts late; `effective_max_new_tasks` is the limit; `fix_only`
+says the relay takes no more and works only on its own pull requests until
+none of them waits for it, then ends by itself. A relay without a limit has
+no `batch`, or one whose `effective_max_new_tasks` is 0 when it takes no
+new task at all.
 
 Rules:
 

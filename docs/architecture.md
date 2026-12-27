@@ -513,7 +513,8 @@ not hold or stop its relay, and the window shows no usage. `Start` sets
 `HIVE_MAX_NEW_TASKS` to the number saved for the tool in `task_limits` (3
 when none is, not set for no limit), which the snapshot carries as
 `task_limit`. The relay counts, not Forager: hivectl reports the count as
-`batch`, shown as `relay.tasks`, so a relay that Forager adopts keeps the limit
+`batch`, which the snapshot carries as `relay.tasks` and the `TASKS_TAKEN`
+reason names, so a relay that Forager adopts keeps the limit
 it was started with. After the last task the relay takes only fixes to its own
 pull requests, then ends. Forager remembers that it had taken them all, shows
 `TASKS_TAKEN` and does not start another: each start allows the whole number
