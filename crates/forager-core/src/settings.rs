@@ -1,7 +1,7 @@
 //! Forager's own settings (not shared with hivectl).
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 /// Persistent settings for Forager.
@@ -99,6 +99,11 @@ pub struct Settings {
     /// The next service stops them instead of going on with them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_running: Vec<String>,
+
+    /// The named relays that run now, each with its AI tool. A service that is
+    /// started after this one was lost supervises these again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub named_running: BTreeMap<String, String>,
 
     /// Window geometry/state preferences.
     #[serde(default)]
@@ -265,9 +270,16 @@ impl Settings {
 
     /// Whether the contributor agreed to the consent statement of this version.
     pub fn has_consent(&self) -> bool {
+        self.consent_given_at().is_some()
+    }
+
+    /// When the contributor agreed to the consent statement of this version,
+    /// in seconds since the Unix epoch, if they did.
+    pub fn consent_given_at(&self) -> Option<u64> {
         self.consent
             .as_ref()
-            .is_some_and(|given| given.statement == crate::join::CONSENT_STATEMENT_NUMBER)
+            .filter(|given| given.statement == crate::join::CONSENT_STATEMENT_NUMBER)
+            .map(|given| given.given_at)
     }
 
     /// Record that the contributor agreed to the consent statement at
