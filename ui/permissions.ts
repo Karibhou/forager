@@ -16,7 +16,7 @@ const PERMISSIONS: Permission[] = [
     reason:
       "Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker installed and shows a setup error until one is. Forager itself never manages containers: starting, stopping and monitoring them belongs to hivectl and the hive relay.",
     details: [
-      "Runs podman version / docker version during setup to verify a runtime is installed — inside the Flatpak, on the host through the Flatpak portal",
+      "During setup, runs podman info, docker info and podman version to see whether containers can run — inside the Flatpak, on the host through the Flatpak portal. When there is no Podman or Docker, a shell there also reads /etc/os-release or /usr/lib/os-release and looks whether /run/ostree-booted is there, so that the setup step can show the install command for your system. The setup checks send none of it anywhere",
       "Checks the isolation runtime each relay reports is one of podman, docker or krun, and stops a relay that reports none (a relay outside a container must not run)",
       'Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see "hivectl execution")',
       "While a session window is open, runs one docker exec or podman exec in that relay's container, inside the Flatpak through its portal. It reads the screen of the relay's tmux session about once a second to show it, and ends with the window. When you choose Take control there, a second one attaches to the session and types your keys, until you go back to watching, close the window or press no key for ten minutes. Nothing of the session or your keys is saved or logged",
@@ -33,6 +33,7 @@ const PERMISSIONS: Permission[] = [
       'Joining a hive at its own address: hivectl hives add <hive> --hub <address> registers with the hive there and saves the profile. The address is the one you typed, in the form hivectl keeps, and one without encryption waits for your acceptance before Forager runs the join (see "Host network access")',
       "Relay start, stop, pause, resume, status, drain",
       "hivectl version and capability queries",
+      "When hivectl or Claude Code is missing or not signed in, the setup checks have a shell on the host look for hivectl and claude on your PATH and in ~/.local/bin, to say whether to install the program or to log out and back in",
       "Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)",
       "When hivectl is not installed and hive's latest release has a signed one, the setup checks offer to download it. Only when you choose that, Forager verifies the file and has a shell on the host write it to ~/.local/bin/hivectl; it never replaces a hivectl that is there",
     ],

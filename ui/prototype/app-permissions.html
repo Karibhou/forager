@@ -150,7 +150,7 @@
             <p class="card-text card-text-large">
               Forager contacts the hive hub API to discover hives, check model/effort requirements,
               and check for updates. It also asks each listed hive, and GitHub's public API, what
-              the hive works on. All traffic is HTTPS.
+              the hive works on. Traffic to the hub and to GitHub is always HTTPS.
             </p>
             <details class="disclosure" open>
               <summary>Details</summary>
@@ -172,7 +172,10 @@
                     GET /api/contribute/check — verify model and effort against hive requirements
                   </li>
                   <li>GET /api/contribute/status — check relay status</li>
-                  <li>HTTPS only, no custom ports, no inbound connections</li>
+                  <li>
+                    A hive at its own address is reached where you typed it, which may be without
+                    encryption; no inbound connections
+                  </li>
                 </ul>
               </div>
             </details>
