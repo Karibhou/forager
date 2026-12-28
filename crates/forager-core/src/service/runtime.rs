@@ -41,13 +41,23 @@ struct RunningStart {
 }
 
 impl RunningStart {
+    /// The relay this is a copy of. The hive's own is none, whatever its name.
+    fn copy_of(&self) -> Option<&str> {
+        copy_of(&self.relay).filter(|_| self.named).map(|(relay, _)| relay)
+    }
+
+    /// The name of the relay for people.
+    fn shown(&self) -> String {
+        self.copy_of().map_or_else(|| self.relay.clone(), |_| shown_name(&self.relay))
+    }
+
     /// Whether `cmd` stops the relay that starts. A copy does not come up after
     /// its relay was stopped.
     fn is_stopped_by(&self, cmd: &ServiceCommand) -> bool {
         match cmd {
             ServiceCommand::QuitNamed { name, .. } => {
-                let of = copy_of(&self.relay);
-                *name == self.relay || of.is_some_and(|(of, _)| of.eq_ignore_ascii_case(name))
+                let of = self.copy_of();
+                *name == self.relay || of.is_some_and(|of| of.eq_ignore_ascii_case(name))
             }
             cmd => stops_all(cmd),
         }
@@ -374,7 +384,7 @@ impl Shared {
             if start.watch.unstopped().is_some() {
                 return Some(Event::Error {
                     code: "RELAY_STOP_FAILED".into(),
-                    text: format!("The relay {} could not be stopped.", shown_name(&start.relay)),
+                    text: format!("The relay {} could not be stopped.", start.shown()),
                 });
             }
             let mut sm = self.state_machine.lock().await;
@@ -407,7 +417,7 @@ impl Shared {
             log_start_refused(named.as_deref(), "START_IN_PROGRESS");
             return Event::Error {
                 code: "START_IN_PROGRESS".into(),
-                text: format!("Forager is still starting the relay {}.", shown_name(&slow.relay)),
+                text: format!("Forager is still starting the relay {}.", slow.shown()),
             };
         }
         // A window may disappear while hivectl is running. The service must
@@ -541,8 +551,8 @@ impl Shared {
     async fn follow_no_new_tasks(self: &Arc<Self>, reply: &Event, asked: u64) {
         let sm = self.state_machine.lock().await;
         if let Some(start) = self.running_start().filter(|start| !start.watch.cancelled()) {
-            let of = copy_of(&start.relay);
-            if of.is_some_and(|(relay, _)| sm.takes_no_new_tasks(relay)) {
+            let of = start.copy_of();
+            if of.is_some_and(|relay| sm.takes_no_new_tasks(relay)) {
                 let why = Some("its relay takes no new tasks");
                 log_stop_asked(Some(&start.relay), why, "its start is cancelled");
                 start.watch.cancel();

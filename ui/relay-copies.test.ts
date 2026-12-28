@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { copiesSum, copyOf, shownName, withCopies } from "./relay-copies.ts";
+import { copiesSum, copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
 
 test("a copy has the name of its relay and a number", () => {
   assert.deepEqual(copyOf("docs.2"), { relay: "docs", number: 2 });
@@ -9,6 +9,22 @@ test("a copy has the name of its relay and a number", () => {
     assert.deepEqual(copyOf(name), { relay: name, number: 1 });
   assert.equal(shownName("docs.2"), "docs 2");
   assert.equal(shownName("docs"), "docs");
+});
+
+test("a hive or saved relay whose own name ends in a number is no copy", () => {
+  const known = knownNames("hive-v1.2", [{ name: "wasps", relays: ["Docs.3"] }]);
+  assert.deepEqual(known, ["hive-v1.2", "wasps", "Docs.3"]);
+  assert.deepEqual(knownNames(null), []);
+  assert.deepEqual(copyOf("hive-v1.2", known), { relay: "hive-v1.2", number: 1 });
+  assert.equal(shownName("Hive-V1.2", known), "Hive-V1.2");
+  assert.equal(shownName("docs.3", known), "docs.3");
+  assert.equal(shownName("docs.2", known), "docs 2");
+  assert.deepEqual(copyOf("hive-v1.2.2", known), { relay: "hive-v1.2", number: 2 });
+  const rows = ["hive-v1.2", "hive-v1", "hive-v1.2.2"].map((name) => ({ name }));
+  assert.deepEqual(
+    withCopies(rows, known).map((row) => row.name),
+    ["hive-v1.2", "hive-v1.2.2", "hive-v1"],
+  );
 });
 
 test("the copies stand behind their relay", () => {

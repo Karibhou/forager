@@ -2,7 +2,6 @@
 // sidebar.
 
 import type { AllRow } from "./several-relays.ts";
-import { shownName } from "./relay-copies.ts";
 import { KIND_ICON } from "./simple-view-model.ts";
 import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
 
@@ -133,7 +132,7 @@ export function relayList(
 export function relayMenu(
   status: HTMLElement,
   page = "",
-): (rows: { name: string; kind: StatusKind }[], current: string | null) => void {
+): (rows: { name: string; shown: string; kind: StatusKind }[], current: string | null) => void {
   const menu = document.createElement("ul");
   menu.className = "nav-relays";
   menu.setAttribute("role", "list");
@@ -172,7 +171,7 @@ export function relayMenu(
     menu.replaceChildren(
       entry("#all", "All relays", current === null),
       ...rows.map((row) =>
-        entry(relayAddress(row.name), shownName(row.name), row.name === current, row.kind),
+        entry(relayAddress(row.name), row.shown, row.name === current, row.kind),
       ),
     );
     if (focused === null) return;

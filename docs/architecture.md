@@ -523,8 +523,10 @@ is read once, before the first one, and each takes off what it may use. A smalle
 number ends the last copies, each after its task. `relay stop` is given `--only`, because hivectl stops the
 copies of a relay with it otherwise.
 What people read has the name `docs 2`, made by `shown_name` in `settings.rs` and
-`shownName` in `ui/relay-copies.ts`. hivectl's name stays in commands, addresses,
-the state, the settings, the log and the report of the Feedback page.
+`shownName` in `ui/relay-copies.ts`. A hive's name may itself end in `.2`, so the
+exact name of a hive is looked for before a name is read as that of a copy.
+hivectl's name stays in commands, addresses, the state, the settings, the log and
+the report of the Feedback page.
 
 **A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
 and the hand-back of a paused task move its row from `relays` to `ended`, with the

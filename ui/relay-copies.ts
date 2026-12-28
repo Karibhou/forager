@@ -5,9 +5,14 @@
 export const MAX_COPIES = 32;
 
 /// The relay `name` is, or is a copy of, and which copy it is. hivectl names
-/// the copies of "docs" "docs.2", "docs.3" and so on, and no relay Forager
-/// saves has a "." in its name.
-export function copyOf(name: string): { relay: string; number: number } {
+/// the copies of "docs" "docs.2", "docs.3" and so on. No relay Forager saves has
+/// a "." in its name, but a hive can: a name in `known` is no copy.
+export function copyOf(
+  name: string,
+  known: readonly string[] = [],
+): { relay: string; number: number } {
+  if (known.some((each) => each.toLowerCase() === name.toLowerCase()))
+    return { relay: name, number: 1 };
   const [, relay, digits] = /^(.+)\.([1-9]\d?)$/.exec(name) ?? [];
   const number = Number(digits);
   return relay !== undefined && number > 1 && number <= MAX_COPIES
@@ -15,16 +20,32 @@ export function copyOf(name: string): { relay: string; number: number } {
     : { relay: name, number: 1 };
 }
 
+/// The names that hives and saved relays have themselves: `hive`, the chosen
+/// one, and those hivectl lists.
+export const knownNames = (
+  hive: string | null | undefined,
+  joined: readonly { name: string; relays?: string[] }[] = [],
+): string[] => [
+  ...(hive ? [hive] : []),
+  ...joined.flatMap((each) => [each.name, ...(each.relays ?? [])]),
+];
+
 /// The name of a relay for people: "docs 2" for the second copy of "docs".
-export function shownName(name: string): string {
-  const { relay, number } = copyOf(name);
+export function shownName(name: string, known: readonly string[] = []): string {
+  const { relay, number } = copyOf(name, known);
   return number === 1 ? name : `${relay} ${number}`;
 }
 
 /// `rows` with each copy behind its relay, in the order of their numbers.
-export function withCopies<T extends { name: string }>(rows: T[]): T[] {
-  const relays = [...new Set(rows.map((row) => copyOf(row.name).relay))];
-  const place = (row: T) => relays.indexOf(copyOf(row.name).relay) * 100 + copyOf(row.name).number;
+export function withCopies<T extends { name: string }>(
+  rows: T[],
+  known: readonly string[] = [],
+): T[] {
+  const relays = [...new Set(rows.map((row) => copyOf(row.name, known).relay))];
+  const place = (row: T) => {
+    const { relay, number } = copyOf(row.name, known);
+    return relays.indexOf(relay) * 100 + number;
+  };
   return [...rows].sort((a, b) => place(a) - place(b));
 }
 

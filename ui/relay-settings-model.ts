@@ -5,7 +5,7 @@ import type { ModelEffort } from "./default-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { HIVECTL_LIMITS, limitText } from "./limits.ts";
 import type { RelayLimits } from "./limits.ts";
-import { copyOf } from "./relay-copies.ts";
+import { copyOf, knownNames } from "./relay-copies.ts";
 import { savedTool } from "./relays-model.ts";
 import { relayRunning } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
@@ -67,12 +67,13 @@ export function settingsOf(
   if (!hive) return null;
   const none: ModelEffort = { model: "", effort: "" };
   const defaults = both(state.default_limits, HIVECTL_LIMITS);
+  const known = knownNames(hive, joined);
   const counts = (relay: string, own: number) => ({
     copies: state.relay_copies?.[relay.toLowerCase()] ?? 1,
     copiesNow:
       own +
       (state.relays ?? []).filter(
-        (row) => !same(row.name, hive) && same(copyOf(row.name).relay, relay),
+        (row) => !same(row.name, hive) && same(copyOf(row.name, known).relay, relay),
       ).length,
   });
   if (same(name, hive))
@@ -137,7 +138,7 @@ export function limitsCard(
   const ofHive = both(state.hive_limits, both(state.default_limits, HIVECTL_LIMITS));
   const key = name.toLowerCase();
   // A copy has the limits of its relay, and was started with its own.
-  const relay = copyOf(name).relay;
+  const relay = copyOf(name, knownNames(hive)).relay;
   const own = same(name, hive);
   const saved = same(relay, hive)
     ? ofHive

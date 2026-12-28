@@ -1,7 +1,7 @@
 // Your relays: the relays of the chosen hive, each with its role, state and
 // task, and adding, starting, pausing, stopping and removing the named ones.
 
-import { copyOf, shownName } from "./relay-copies.js";
+import { copyOf, knownNames, shownName } from "./relay-copies.js";
 import {
   ANOTHER_MODEL,
   EFFORT_LEVELS,
@@ -40,6 +40,7 @@ let state: RelaysPageState | null = null;
 // Whether the background service answers: then `state` is what it is doing.
 let connected = false;
 let joined: JoinedHive[] = [];
+const known = (): string[] => knownNames(state?.hive?.hive_name, joined);
 // One request at a time: a start takes a while, and the service refuses
 // other changes meanwhile. Buttons stay enabled, so none loses the focus.
 // While a request runs this is what it does, such as "starting scan".
@@ -96,7 +97,7 @@ function renderList(): void {
     ...row,
     labels: row.actions.map((action) => actionLabel(action, hasTask(current, row.name))),
   }));
-  const next = JSON.stringify(rows);
+  const next = JSON.stringify([rows, known()]);
   if (next === shown) return;
   shown = next;
 
@@ -116,7 +117,7 @@ function renderList(): void {
       about.className = "row-text";
       const name = document.createElement("h3");
       name.className = "row-label row-label-strong";
-      name.textContent = shownName(row.name);
+      name.textContent = shownName(row.name, known());
       name.tabIndex = -1;
       const text = document.createElement("p");
       text.className = "row-desc";
@@ -141,7 +142,7 @@ function renderList(): void {
         button.dataset.action = action;
         button.textContent = row.labels[i];
         // The rows have the same buttons: say which relay each one is for.
-        button.setAttribute("aria-label", `${row.labels[i]}: ${shownName(row.name)}`);
+        button.setAttribute("aria-label", `${row.labels[i]}: ${shownName(row.name, known())}`);
         button.addEventListener("click", () => act(action, row.name));
         if (row.name === focusedRow && action === focusedAction) target = button;
         actions.append(button);
@@ -153,7 +154,7 @@ function renderList(): void {
         button.className = "btn";
         button.dataset.action = "session";
         button.textContent = "Open session";
-        button.setAttribute("aria-label", `Open session: ${shownName(row.name)}`);
+        button.setAttribute("aria-label", `Open session: ${shownName(row.name, known())}`);
         button.addEventListener("click", () => void openSession(row.name));
         if (row.name === focusedRow && focusedAction === "session") target = button;
         actions.append(button);
@@ -162,8 +163,8 @@ function renderList(): void {
       settings.className = "btn";
       settings.dataset.action = "settings";
       settings.textContent = "Settings";
-      settings.href = `relay-settings.html#${encodeURIComponent(copyOf(row.name).relay)}`;
-      settings.setAttribute("aria-label", `Settings: ${shownName(row.name)}`);
+      settings.href = `relay-settings.html#${encodeURIComponent(copyOf(row.name, known()).relay)}`;
+      settings.setAttribute("aria-label", `Settings: ${shownName(row.name, known())}`);
       if (row.name === focusedRow && focusedAction === "settings") target = settings;
       actions.append(settings);
       item.append(actions);
@@ -338,7 +339,7 @@ function act(action: RelayAction, relay: string): void {
     return;
   }
   const send = (command: string, args = {}) => invoke<RelaysPageState>(command, { relay, ...args });
-  const shown = shownName(relay);
+  const shown = shownName(relay, known());
   switch (action) {
     case "start":
       void run(`Starting ${shown}…`, `Started ${shown}.`, `Could not start ${shown}`, () =>
@@ -378,7 +379,7 @@ async function openSession(relay: string): Promise<void> {
   try {
     await invoke("open_session", { relay });
   } catch (err) {
-    fail(`Could not open the session of ${shownName(relay)}: ${err}`);
+    fail(`Could not open the session of ${shownName(relay, known())}: ${err}`);
   }
 }
 
