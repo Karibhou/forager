@@ -76,7 +76,7 @@ check() {
     level=warning
     shift
   fi
-  cd -- "$1"
+  cd -- "$1" || return 2
   if ! [[ $(git rev-parse --show-toplevel 2> /dev/null) -ef . ]]; then
     echo 'file-size: not a Git checkout, so there are no tracked files to check; skipping.'
     return 0
@@ -156,7 +156,7 @@ self_test() {
   git init --quiet "$work"
   mkdir -p "$work/scripts" "$work/src/tests"
 
-  # Print $1 lines of code.
+  # Print $1 lines of code. `head` closes the pipe early, which fails `yes`.
   code() { yes 'let x = 1;' | head -n "$1" || true; }
   # Run the check with the options $3... and require exit status $1 and, in
   # its output, the text $2.
@@ -214,6 +214,13 @@ self_test() {
   expect 2 'scripts/file-size-baseline.txt:2: expected one' --warn
   rm "$work/$baseline"
   expect 2 'cannot read scripts/file-size-baseline.txt' --warn
+  rm -r "$work/scripts"
+  local status=0
+  (check "$work/scripts") > /dev/null 2>&1 || status=$?
+  if (( status != 2 )); then
+    echo "file-size self-test: expected exit 2 for a missing root, got $status" >&2
+    exit 1
+  fi
   echo 'file-size self-test passed.'
 }
 
