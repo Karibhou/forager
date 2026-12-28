@@ -12,8 +12,9 @@ tap.
 
 This page covers what lives in the repository, how CI keeps it honest, and
 the exact steps for the first submission and for every later release. The
-submission itself is maintainer work: it needs write access to the
-`flathub` GitHub organisation, which contributors do not have.
+submission itself is a maintainer's work, done by hand: Flathub does not
+let AI tools or agents open or write a submission (see
+[Flathub's rules to settle before submitting](#flathubs-rules-to-settle-before-submitting)).
 
 ## Why a second manifest
 
@@ -55,12 +56,16 @@ ships no appstream-compose, and the metainfo is installed unchanged.
   modules, pinned to one
   [flathub/shared-modules](https://github.com/flathub/shared-modules)
   commit (see the README there).
-- `scripts/update-flathub-manifest.sh` — renders a complete submission into
-  `target/flathub/`: the manifest with the app source filled in, the
-  lockfiles turned into `cargo-sources.json` and `node-sources.json` by the
+- `scripts/update-flathub-manifest.sh` — renders the manifest and its
+  vendored sources into `target/flathub/`: the manifest with the app source
+  filled in, the lockfiles turned into `cargo-sources.json` and
+  `node-sources.json` by the
   pinned [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
-  generators, and the shared modules. `--from-checkout` uses the current
-  HEAD; `<tag>` uses a release tag and that tag's lockfiles.
+  generators, and the shared modules. The render is what CI builds and a
+  reference for the hand-written submission, not the submission (see
+  [Flathub's rules to settle before submitting](#flathubs-rules-to-settle-before-submitting)).
+  `--from-checkout` uses the current HEAD; `<tag>` uses a release tag and
+  that tag's lockfiles.
 - `scripts/check-flathub-manifest.sh` — builds the rendered manifest with
   flatpak-builder inside the pinned image and verifies the installed files
   and library dependencies. Run through `scripts/build-linux.sh --flathub`.
@@ -77,8 +82,44 @@ scripts, the lockfiles or the container image, and once a week on `main`
 the current checkout, lints it with Flathub's own `flatpak-builder-lint`,
 validates the metainfo with `appstreamcli` (offline, so it does not check
 that the links resolve), and builds the manifest from source in the pinned
-container. A green run means the manifest Flathub will be asked to build
-actually compiles Forager.
+container. A green run means this repository's manifest — the reference
+the hand-written submission follows — compiles Forager from source.
+
+## Flathub's rules to settle before submitting
+
+Flathub's [requirements](https://docs.flathub.org/docs/for-app-authors/requirements)
+change. Read them again before a submission. As read on 2026-12-28, four of
+them bear on Forager, and reviewers decide each case by case:
+
+- **Generative AI policy.** "Flathub manifests must not contain AI-generated
+  or AI-assisted content. Disclosure does not exempt manifests from this
+  restriction." "AI tools or agents must not open or automate Flathub
+  submission pull requests, or generate their commit messages, descriptions,
+  review comments, or replies." Submitters must also disclose AI-generated
+  code, documentation and packaging in the application, with the affected
+  parts and the approximate extent, and reviewers may reject on that extent
+  alone. Most of Forager, and
+  `flatpak/flathub/io.github.hivecommons.Forager.json` with its scripts, was
+  written with AI tools. So the manifest in this repository cannot be
+  submitted as it is: a person writes the manifest that is submitted, opens
+  the pull request, writes its text and answers the reviewers, and discloses
+  how Forager is written. The manifest here remains what CI builds, to show
+  that Forager compiles from source the way Flathub builds.
+- **Development history.** "Applications that have only existed for a very
+  short period of time will generally not be accepted", and submissions must
+  show "a sustained commit history and standard release practices such as
+  tagged versions". This repository started on 2026-12-16.
+- **Host-dependent applications.** "Applications that rely on host components
+  or complicated post installation setups for core functionality will not be
+  accepted", with exceptions case by case. Forager runs `hivectl` and Podman
+  or Docker on the host. If the user has steps to do after installing, the
+  metainfo description must say so or link them.
+- **Runtime.** The runtime "must be the latest version at that time of
+  submission". Both manifests name one GNOME runtime version; raise it when
+  Flathub has a newer one.
+
+If Flathub does not accept Forager, the spike's fallback applies, as said at
+the top of this page.
 
 ## First submission (maintainer)
 
@@ -106,25 +147,50 @@ In short:
    path. Once the tag is pushed, confirm every `<url>` and the screenshot
    link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
-   resolve before going further.
-3. Render the submission from that tag:
+   resolve before going further. The description must also say what the
+   host needs — Podman or Docker, installed outside the Flatpak — or link
+   a page that says so: the host-dependency rule above requires
+   post-install steps to be named there.
+3. Render this repository's manifest from that tag, as a reference for the
+   hand-written submission. The render fills in the tag's commit and
+   regenerates the vendored sources from that tag's lockfiles; it builds
+   nothing, and CI's build check runs on pull requests and `main`, never
+   against a tag:
 
    ```sh
    git fetch --tags
    ./scripts/update-flathub-manifest.sh v0.1.0
    ```
 
-   Everything Flathub needs is now in `target/flathub/` — the manifest,
-   `cargo-sources.json`, `node-sources.json` and `shared-modules/`
-   (`forager-src.tar.gz` is a CI-only artifact; do not copy it).
-4. Build and install it locally once, from that directory, with
-   [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), and
-   run the app: `flatpak run io.github.hivecommons.Forager`.
+   `target/flathub/` is not the submission. The rendered manifest comes from
+   AI-written files and scripts, so under Flathub's
+   [generative AI policy](#flathubs-rules-to-settle-before-submitting) it
+   cannot be submitted or copied into the submission. Use it only to
+   check what the build needs.
+4. Write the submitted manifest by hand, in a fresh directory, pinned to the
+   tag's commit. Generate its `cargo-sources.json` and `node-sources.json`
+   yourself with the
+   [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
+   generators, at the commit `scripts/update-flathub-manifest.sh` pins,
+   from the tag's lockfiles, and take the tray-icon modules from
+   [flathub/shared-modules](https://github.com/flathub/shared-modules) at
+   the commit the vendored copy pins, re-applying its local CMake change
+   (see [that copy's README](../flatpak/flathub/shared-modules/README.md)).
+   Keep its `talk-name`, `own-name` and `filesystem` grants identical to the
+   release manifest, with the same exceptions as the render (the portal
+   bus names dropped and `--share=ipc` added, see
+   [Why a second manifest](#why-a-second-manifest)), so
+   [permissions.md](permissions.md) still describes them. Build and install
+   it locally once, from that directory, with
+   [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), run
+   `flatpak-builder-lint` on it, and run the app:
+   `flatpak run io.github.hivecommons.Forager`.
 5. Fork [flathub/flathub](https://github.com/flathub/flathub) (leaving
    "Copy the master branch only" unchecked), branch off its `new-pr`
-   branch, copy `target/flathub/`'s contents in, and open a pull request
-   against the `new-pr` base branch titled
-   `Add io.github.hivecommons.Forager`.
+   branch, copy in the manifest you wrote and the files it references, and
+   open a pull request against the `new-pr` base branch titled
+   `Add io.github.hivecommons.Forager`. Write the commit message and the
+   pull request text yourself, and disclose there how Forager is written.
 6. In the PR body, justify the permissions — Flathub reviews them
    separately. Point at [permissions.md](permissions.md) and the spike; the
    `--talk-name=org.freedesktop.Flatpak` grant for spawning `hivectl` on
@@ -141,15 +207,19 @@ usually within a couple of hours of the merge.
 ## Updating an existing app (per release)
 
 Updates are pull requests on the `flathub/io.github.hivecommons.Forager`
-repository, not the `new-pr` flow:
+repository, not the `new-pr` flow, and fall under the same AI policy: a
+person writes the change, its commit message and its text. Render this
+repository's manifest for the new tag first, as a reference:
 
 ```sh
 git fetch --tags
 ./scripts/update-flathub-manifest.sh v0.1.1
 ```
 
-then copy the four rendered items over the old ones in a checkout of that
-repository and open the pull request. The metainfo's `<releases>` entry for
+then update the hand-written manifest in a checkout of that repository by
+hand — the new tag and commit, regenerated `cargo-sources.json` and
+`node-sources.json` — using the rendered `target/flathub/` only as a reference,
+and open the pull request. The metainfo's `<releases>` entry for
 the new version goes in the same Forager release pull request that bumps
 the version everywhere else (see [releasing.md](releasing.md)).
 
