@@ -1,0 +1,50 @@
+name: Fork check 760
+on:
+  push:
+    branches: ['ci-760-*']
+permissions:
+  contents: read
+jobs:
+  listed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci && npm run build && npx playwright install --with-deps webkit
+      - name: npm test
+        if: always()
+        run: npm test
+      - name: playwright, listed files
+        if: always()
+        run: npx playwright test saved-tool.spec relay-settings.spec several-relays.spec slow-start.spec --retries=0 --workers=3 --reporter=list
+  container:
+    if: github.ref_name != 'ci-760-tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: CONTAINER_ENGINE=docker ./scripts/build-linux.sh --test
+  all-ui:
+    if: github.ref_name != 'ci-760-tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci && npx playwright install --with-deps webkit
+      - run: npm run build && CI=1 npm run test:a11y -- --shard=${{ matrix.shard }}/4 --reporter=list
