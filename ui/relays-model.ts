@@ -3,7 +3,7 @@
 
 import type { JoinedHive } from "./hive-choice.ts";
 import { TOOLS } from "./ai-tool.ts";
-import { copyOf, withCopies } from "./relay-copies.ts";
+import { copyOf, knownNames, withCopies } from "./relay-copies.ts";
 import {
   endedText,
   relayLine,
@@ -100,7 +100,11 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
   const rows: RelayRow[] = [{ name: hive, own: true, text: ownText, actions: [] }];
 
   const profile = joined.find((candidate) => sameName(candidate.name, hive));
-  const named = withCopies(supervised.filter((row) => row.name !== hive));
+  const known = knownNames(hive, joined);
+  const named = withCopies(
+    supervised.filter((row) => row.name !== hive),
+    known,
+  );
   for (const row of named) {
     const actions: RelayAction[] = [];
     if (row.mode === "Paused") actions.push("resume");
@@ -111,7 +115,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     rows.push({
       name: row.name,
       own: false,
-      text: toolPrefix(copyOf(row.name).relay, profile, state.relay_tools) + relayLine(row),
+      text: toolPrefix(copyOf(row.name, known).relay, profile, state.relay_tools) + relayLine(row),
       actions,
     });
   }

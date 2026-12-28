@@ -168,7 +168,8 @@ pub fn copy_name(relay: &str, number: u32) -> String {
 }
 
 /// The relay that `name` is a copy of, and the number of the copy. No relay
-/// Forager saves has a "." in its name.
+/// Forager saves has a "." in its name, but a hive can: where the name may be
+/// that of a hive itself, look for that first, as [`copy_beside`] does.
 pub fn copy_of(name: &str) -> Option<(&str, u32)> {
     let (relay, number) = name.rsplit_once('.')?;
     let number: u32 = number.parse().ok()?;
@@ -176,11 +177,21 @@ pub fn copy_of(name: &str) -> Option<(&str, u32)> {
     (real && !relay.is_empty()).then_some((relay, number))
 }
 
+/// [`copy_of`] beside the hive's own relay `own`, which is a copy of nothing.
+pub fn copy_beside<'a>(name: &'a str, own: Option<&str>) -> Option<(&'a str, u32)> {
+    copy_of(name).filter(|_| !own.is_some_and(|own| own.eq_ignore_ascii_case(name)))
+}
+
 /// The name of a relay for people: "docs 2" for the copy `docs.2`, as
 /// `shownName` in `ui/relay-copies.ts` has it. Commands, addresses, settings and
 /// the log keep hivectl's name.
 pub fn shown_name(name: &str) -> String {
     copy_of(name).map_or_else(|| name.to_string(), |(relay, number)| format!("{relay} {number}"))
+}
+
+/// [`shown_name`] beside the hive's own relay `own`, which keeps its name.
+pub fn shown_name_beside(name: &str, own: Option<&str>) -> String {
+    copy_beside(name, own).map_or_else(|| name.to_string(), |_| shown_name(name))
 }
 
 /// A role as the contributor typed it, in the form the hive compares:

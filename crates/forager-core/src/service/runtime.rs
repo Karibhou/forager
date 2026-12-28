@@ -41,13 +41,23 @@ struct RunningStart {
 }
 
 impl RunningStart {
+    /// The relay this is a copy of. The hive's own is none, whatever its name.
+    fn copy_of(&self) -> Option<&str> {
+        copy_of(&self.relay).filter(|_| self.named).map(|(relay, _)| relay)
+    }
+
+    /// The name of the relay for people.
+    fn shown(&self) -> String {
+        self.copy_of().map_or_else(|| self.relay.clone(), |_| shown_name(&self.relay))
+    }
+
     /// Whether `cmd` stops the relay that starts. A copy does not come up after
     /// its relay was stopped.
     fn is_stopped_by(&self, cmd: &ServiceCommand) -> bool {
         match cmd {
             ServiceCommand::QuitNamed { name, .. } => {
-                let of = copy_of(&self.relay);
-                *name == self.relay || of.is_some_and(|(of, _)| of.eq_ignore_ascii_case(name))
+                let of = self.copy_of();
+                *name == self.relay || of.is_some_and(|of| of.eq_ignore_ascii_case(name))
             }
             cmd => stops_all(cmd),
         }
@@ -325,8 +335,12 @@ impl Shared {
         name: String,
         key: Option<crate::keys::Secret>,
     ) -> Event {
-        let keys = self.state_machine.lock().await.tool_keys();
-        let changed = super::state_machine::change_tool_key(keys, tool, name, key).await;
+        let (client, keys) = {
+            let sm = self.state_machine.lock().await;
+            (sm.hive_client(), sm.tool_keys())
+        };
+        let changed =
+            super::state_machine::change_tool_key(client, keys, tool, name, key).await;
         self.finish_tool_key(changed).await
     }
 
@@ -374,7 +388,7 @@ impl Shared {
             if start.watch.unstopped().is_some() {
                 return Some(Event::Error {
                     code: "RELAY_STOP_FAILED".into(),
-                    text: format!("The relay {} could not be stopped.", shown_name(&start.relay)),
+                    text: format!("The relay {} could not be stopped.", start.shown()),
                 });
             }
             let mut sm = self.state_machine.lock().await;
@@ -407,7 +421,7 @@ impl Shared {
             log_start_refused(named.as_deref(), "START_IN_PROGRESS");
             return Event::Error {
                 code: "START_IN_PROGRESS".into(),
-                text: format!("Forager is still starting the relay {}.", shown_name(&slow.relay)),
+                text: format!("Forager is still starting the relay {}.", slow.shown()),
             };
         }
         // A window may disappear while hivectl is running. The service must
@@ -545,8 +559,8 @@ impl Shared {
     async fn follow_no_new_tasks(self: &Arc<Self>, reply: &Event, asked: u64) {
         let sm = self.state_machine.lock().await;
         if let Some(start) = self.running_start().filter(|start| !start.watch.cancelled()) {
-            let of = copy_of(&start.relay);
-            if of.is_some_and(|(relay, _)| sm.takes_no_new_tasks(relay)) {
+            let of = start.copy_of();
+            if of.is_some_and(|relay| sm.takes_no_new_tasks(relay)) {
                 let why = Some("its relay takes no new tasks");
                 log_stop_asked(Some(&start.relay), why, "its start is cancelled");
                 start.watch.cancel();
@@ -3284,5 +3298,109 @@ pub(super) mod tests {
                 last.shutdown_gracefully().await.unwrap();
             }
         }
+    }
+
+    /// A process standing in for an older service. SIGINT is reset in case
+    /// the test run itself ignores it.
+    fn older_process() -> tokio::process::Child {
+        let mut command = tokio::process::Command::new("sleep");
+        command.arg("30").kill_on_drop(true);
+        unsafe {
+            command.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+        command.spawn().unwrap()
+    }
+
+    /// The socket in `dir`, owned as a running older service owns it, and
+    /// the configuration a new window would replace it through.
+    async fn older_service(dir: &std::path::Path) -> (socket::ServiceSocket, SocketConfig) {
+        let owner = socket::ServiceSocket::new(SocketConfig::in_dir(dir, AuthToken::new()))
+            .await
+            .unwrap();
+        (owner, SocketConfig::in_dir(dir, AuthToken::new()))
+    }
+
+    #[tokio::test]
+    async fn an_older_service_that_retires_by_itself_is_not_signalled() {
+        let dir = tempdir().unwrap();
+        let (owner, config) = older_service(dir.path()).await;
+        let mut child = older_process();
+        let pid = child.id().map(|pid| pid as i32);
+
+        let retires = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(owner);
+        };
+        let uid = Some(unsafe { libc::getuid() });
+        let (replaced, ()) = tokio::join!(replace_older_service(&config, pid, uid), retires);
+
+        replaced.unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_service_that_stays_is_stopped_with_sigint() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let dir = tempdir().unwrap();
+        let (owner, config) = older_service(dir.path()).await;
+        let mut child = older_process();
+        let pid = child.id().map(|pid| pid as i32);
+
+        // Its socket is free once its process has ended.
+        let ends = async {
+            let status = timeout(Duration::from_secs(10), child.wait())
+                .await
+                .expect("the older service was not signalled")
+                .unwrap();
+            drop(owner);
+            status
+        };
+        let uid = Some(unsafe { libc::getuid() });
+        let (replaced, status) = tokio::join!(replace_older_service(&config, pid, uid), ends);
+
+        replaced.unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGINT));
+    }
+
+    #[tokio::test]
+    async fn an_older_service_of_another_user_is_not_signalled() {
+        let dir = tempdir().unwrap();
+        let (_owner, config) = older_service(dir.path()).await;
+        let mut child = older_process();
+        let pid = child.id().map(|pid| pid as i32);
+        let other = Some(unsafe { libc::getuid() } + 1);
+
+        let error = replace_older_service(&config, pid, other)
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("another user"), "{error}");
+        assert!(child.try_wait().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_service_that_cannot_be_signalled_is_reported() {
+        let dir = tempdir().unwrap();
+        let (_owner, config) = older_service(dir.path()).await;
+        let uid = Some(unsafe { libc::getuid() });
+
+        // The socket did not name a process.
+        let unnamed = replace_older_service(&config, None, uid)
+            .await
+            .unwrap_err();
+        // No process has this id, so the signal cannot be sent.
+        let gone = replace_older_service(&config, Some(i32::MAX), uid)
+            .await
+            .unwrap_err();
+
+        assert!(
+            unnamed.to_string().contains("cannot be replaced automatically"),
+            "{unnamed}"
+        );
+        assert!(gone.to_string().contains("Cannot stop"), "{gone}");
     }
 }

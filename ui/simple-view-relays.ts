@@ -3,7 +3,7 @@
 
 import { relayInAddress, relayList, relayMenu } from "./all-relays.ts";
 import type { RowAction } from "./all-relays.ts";
-import { copyOf, shownName } from "./relay-copies.ts";
+import { copyOf, knownNames, shownName } from "./relay-copies.ts";
 import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { allRows, relayNames, stopAllText, viewOf } from "./several-relays.ts";
@@ -37,7 +37,11 @@ export function renderAll(): void {
   const focused = document.activeElement;
   const overview = names.length > 0 && page.relay === null;
   byId("page-title").textContent =
-    names.length === 0 ? "Status" : page.relay === null ? "All relays" : shownName(page.relay);
+    names.length === 0
+      ? "Status"
+      : page.relay === null
+        ? "All relays"
+        : shownName(page.relay, knownNames(page.all?.hive?.hive_name));
   const add = byId("add-relay");
   add.hidden = !overview;
   // To take a stop back is the one thing to do while it waits.
@@ -80,7 +84,9 @@ function renderSettings(overview: boolean): void {
   const link = byId<HTMLAnchorElement>("settings-link");
   link.hidden = overview || name === null;
   // A copy has the settings of its relay.
-  if (name !== null) link.href = `relay-settings.html#${encodeURIComponent(copyOf(name).relay)}`;
+  const known = knownNames(page.all?.hive?.hive_name, page.joined ?? []);
+  if (name !== null)
+    link.href = `relay-settings.html#${encodeURIComponent(copyOf(name, known).relay)}`;
   const short =
     overview || name === null ? "" : (page.all?.copies_short?.[name.toLowerCase()] ?? "");
   byId("copies-short").hidden = short === "";
