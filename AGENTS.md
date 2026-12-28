@@ -23,7 +23,7 @@ service state machine before changing anything that crosses that boundary.
 - `./scripts/check-file-size.sh` reports `.rs` and `.ts` files that grow past
   800 non-test lines, or past their entry in
   `scripts/file-size-baseline.txt`. Move code out of such a file; do not raise
-  its entry. `--test` runs this too, as a warning for now.
+  its entry. `--test` and `--coverage` run this too, as a warning for now.
 - Install Podman or Docker on the build host. The script prefers Podman when
   available. Running the app requires a Linux desktop with WebKitGTK 4.1.
 

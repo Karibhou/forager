@@ -15,10 +15,10 @@
 # - Test files are left out: anything under a tests/ directory, tests.rs,
 #   *_tests.rs, *.test.ts and *.spec.ts.
 # - So is an inline `#[cfg(test)] mod name { ... }`, wherever in the file it
-#   is. It ends at the first line that is only a `}`, with or without a `//`
-#   comment after it, at the indentation of the `mod`, which is where rustfmt
-#   puts it. Such a line inside a multi-line string ends it early, which counts
-#   too many lines, never too few.
+#   is. It ends at the first line that is only a `}`, with or without a `;` or
+#   a `//` comment after it, at the indentation of the `mod`, which is where
+#   rustfmt puts it. Such a line inside a multi-line string ends it early, which
+#   counts too many lines, never too few.
 #
 # --warn reports files that are too long without failing.
 #
@@ -36,7 +36,7 @@ count_lines() {
     { lines[FILENAME] += 0 }
     in_tests {
       if (index($0, indent "}") == 1 &&
-          substr($0, length(indent) + 2) ~ /^[ \t]*(\/\/.*)?$/) in_tests = 0
+          substr($0, length(indent) + 2) ~ /^[ \t]*;?[ \t]*(\/\/.*)?$/) in_tests = 0
       next
     }
     # Hold back a #[cfg(test)] and the attributes after it until the line
@@ -149,6 +149,11 @@ check() {
 
 # Build a small repository and require the check to tell its files apart.
 self_test() {
+  # The check skips a tree without Git, so do not fail a host that has none.
+  if ! command -v git > /dev/null; then
+    echo 'file-size self-test: Git is not installed; skipping.'
+    return 0
+  fi
   local work
   work=$(mktemp -d)
   # shellcheck disable=SC2064 # $work is local, so expand it now.
@@ -181,7 +186,11 @@ self_test() {
     printf '#[cfg(test)]\n#[allow(dead_code)]\npub(super) mod middle {\n    fn f() {\n    }\n'
     code 700
     printf '} // mod middle\n'
-    code 500
+    code 400
+    printf '#[cfg(test)]\nmod closed_with_semicolon {\n'
+    code 700
+    printf '};\n'
+    code 100
     printf '#[cfg(test)]\nmod tests {\n'
     code 700
     printf '}\n'
