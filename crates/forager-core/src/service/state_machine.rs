@@ -1054,7 +1054,9 @@ impl ServiceStateMachine {
         if names.iter().all(|name| self.joined_hive_name().as_ref() == Some(name)) {
             return Reason::lending_paused_after_restart();
         }
-        let shown: Vec<_> = names.iter().map(|name| crate::settings::shown_name(name)).collect();
+        let own = self.joined_hive_name();
+        let shown = |name: &String| crate::settings::shown_name_beside(name, own.as_deref());
+        let shown: Vec<_> = names.iter().map(shown).collect();
         Reason::lending_paused_for(&shown)
     }
 
@@ -1594,7 +1596,8 @@ impl ServiceStateMachine {
     /// window, because a running relay does not follow a later change.
     fn with_limits(&mut self, client: Arc<dyn Hive>, relay: &str) -> Arc<dyn Hive> {
         let hive = self.state.hive.as_ref().map_or("", |h| h.hive_name.as_str());
-        let saved = crate::settings::copy_of(relay).map_or(relay, |(relay, _)| relay);
+        let saved =
+            crate::settings::copy_beside(relay, Some(hive)).map_or(relay, |(relay, _)| relay);
         let limits = self.settings.limits_for_relay(hive, saved);
         self.state.started_limits.insert(relay.to_lowercase(), limits);
         client.with_limits(limits).unwrap_or(client)
@@ -4003,7 +4006,8 @@ impl ServiceStateMachine {
     /// more, and when it is a relay, none of its copies does.
     pub(super) fn give_up_copies(&mut self, name: &str) {
         self.waiting_copies.remove(&name.to_lowercase());
-        if let Some((relay, number)) = crate::settings::copy_of(name) {
+        let own = self.joined_hive_name();
+        if let Some((relay, number)) = crate::settings::copy_beside(name, own.as_deref()) {
             if let Some(waiting) = self.waiting_copies.get_mut(&relay.to_lowercase()) {
                 waiting.numbers.remove(&number);
             }

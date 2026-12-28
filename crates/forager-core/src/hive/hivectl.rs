@@ -685,12 +685,17 @@ impl HivectlClient {
             Err(e) => return Err(e),
         };
         let rows = listed.get("hives").unwrap_or(&listed);
-        let profile = crate::settings::copy_of(profile).map_or(profile, |(relay, _)| relay);
-        let saved = rows
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|row| row.get("name").and_then(Value::as_str) == Some(profile))
+        let row_of = |name: &str| {
+            let mut rows = rows.as_array().into_iter().flatten();
+            rows.find(|row| row.get("name").and_then(Value::as_str) == Some(name))
+        };
+        // A copy has the tool of its relay. A hive's name can end as a copy's does.
+        let relay = crate::settings::copy_of(profile).map_or(profile, |(relay, _)| relay);
+        let (profile, row) = match row_of(profile) {
+            Some(row) => (profile, Some(row)),
+            None => (relay, row_of(relay)),
+        };
+        let saved = row
             .and_then(|row| row.get("backend")?.as_str())
             .unwrap_or_default();
         if saved.is_empty() || saved == crate::tools::backend_of(tool) {
@@ -2357,6 +2362,28 @@ case "$*" in *--only*) echo 'Error: unknown flag: --only' >&2; exit 1;; esac; ec
             assert_eq!(offered, saved != "no-such-tool", "{refused}");
             assert!(!std::path::Path::new(&format!("{path}.env")).exists());
         }
+    }
+
+    /// A hive's name can end as the name of a copy does, and has its own tool.
+    #[cfg(unix)]
+    #[test]
+    fn the_saved_tool_is_that_of_the_exact_name_before_that_of_a_copys_relay() {
+        let hives = r#"case "$1 $2" in
+            "hives list") echo '[{"name":"hive-v1","backend":"claude"},{"name":"hive-v1.2","backend":"codex"}]' ;;
+            "relay start") ;;
+            *) exit 1 ;;
+            esac"#;
+        let client = client_for(fake_hivectl("start-dotted-name", hives));
+        let start = |name: &str, tool: &str| {
+            client.relay_start_with_tool(name, 20, None, tool, None, None).map_err(|e| e.to_string())
+        };
+        let refused = start("hive-v1.2", "claude").unwrap_err();
+        assert!(refused.contains("the AI tool codex saved for hive-v1.2"), "{refused}");
+        start("hive-v1.2", "codex").unwrap();
+        // The third copy of hive-v1, and the second one of hive-v1.2.
+        start("hive-v1.3", "claude").unwrap();
+        let refused = start("hive-v1.2.2", "claude").unwrap_err();
+        assert!(refused.contains("the AI tool codex saved for hive-v1.2"), "{refused}");
     }
 
     /// hivectl refuses these characters in the model a profile saves, but

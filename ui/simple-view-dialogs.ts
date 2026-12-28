@@ -4,6 +4,7 @@ import { quitProblem, taskRunning } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
 import { quitBlocked } from "./relay-status.ts";
 import { relayAddress } from "./all-relays.ts";
+import { knownNames } from "./relay-copies.ts";
 import { relayNames, stopQuestion } from "./several-relays.ts";
 import { invoke } from "./tauri.ts";
 import { byId, several, page } from "./simple-view-cards.ts";
@@ -26,7 +27,7 @@ export function renderStop(): void {
     ? allRowsNow().filter((row) => row.busy && (stopping === null || row.name === stopping)).length
     : Number(Boolean(page.state?.task));
   const running = tasks > 0;
-  const words = stopQuestion(stopping, tasks, !several());
+  const words = stopQuestion(stopping, tasks, !several(), knownNames(page.all?.hive?.hive_name));
   byId("stop-heading").textContent = words.heading;
   byId("stop-what").textContent = words.what;
   byId("stop-task-note").textContent = words.note;

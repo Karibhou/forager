@@ -3,7 +3,7 @@
 //! does not. Kept free of any toolkit so the mapping can be tested.
 
 use crate::reason::Reason;
-use crate::settings::shown_name;
+use crate::settings::{shown_name, shown_name_beside};
 use crate::state::{AfterTask, ForagerState, Mode};
 
 /// The states a contributor can tell apart on every status surface. The
@@ -108,8 +108,9 @@ fn kind_of(state: &ForagerState) -> StatusKind {
 fn several_surface(state: &ForagerState, relays: &[Doing<'_>]) -> StatusSurface {
     let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
     let working = relays.iter().filter(|relay| relay.kind == StatusKind::Working).count();
+    let own = state.hive.as_ref().map(|hive| hive.hive_name.as_str());
     let (label, why) = match needs {
-        Some(relay) => (format!("{} needs attention", shown_name(relay.name)), relay.reason),
+        Some(relay) => (format!("{} needs attention", shown_name_beside(relay.name, own)), relay.reason),
         None => (format!("{working} of {} relays working", relays.len()), None),
     };
     // A quit waits for the tasks, or for a relay that could not be stopped.
@@ -289,8 +290,9 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
     }
     let relays = several(state);
     let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
+    let own = state.hive.as_ref().map(|hive| hive.hive_name.as_str());
     let (name, reason) = match needs {
-        Some(relay) => (shown_name(relay.name), relay.reason),
+        Some(relay) => (shown_name_beside(relay.name, own), relay.reason),
         None => ("Forager".to_string(), state.reason.as_ref()),
     };
     let body = match reason {

@@ -2,7 +2,7 @@
 // on its own. Kept free of the DOM for tests.
 
 import type { JoinedHive } from "./hive-choice.ts";
-import { copyOf, shownName, withCopies } from "./relay-copies.ts";
+import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
 import { afterTaskText, endedText, reasonText, relayStopped } from "./relay-status.ts";
 import type { Reason, RelaySummary } from "./relay-status.ts";
 import { savedTool } from "./relays-model.ts";
@@ -45,7 +45,9 @@ export function relayNames(state: SimpleState | null): string[] {
   const own = state && ownName(state);
   if (!state || own === null) return [];
   const named = beside(state);
-  return named.length === 0 ? [] : withCopies([{ name: own }, ...named]).map((row) => row.name);
+  return named.length === 0
+    ? []
+    : withCopies([{ name: own }, ...named], [own]).map((row) => row.name);
 }
 
 /// `state` as if the relay `name` were the only one, so that the page shows it
@@ -58,7 +60,7 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
   const tasks = row.relay?.tasks;
   const profile = joined.find((hive) => hive.name === ownName(state));
   // A copy has the AI tool and the model of its relay.
-  const saved = copyOf(name).relay;
+  const saved = copyOf(name, knownNames(ownName(state), joined)).relay;
   const own = saved === ownName(state);
   return withToolName({
     ...state,
@@ -141,7 +143,7 @@ export function allRows(
     const starts = !runs && (pressed === name || state.starting?.relay === name);
     return {
       name,
-      shown: shownName(name),
+      shown: shownName(name, knownNames(ownName(state))),
       kind: starts ? "working" : statusKind(view.mode, task !== null),
       label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
       detail: task
@@ -206,11 +208,12 @@ export function stopAllText(state: SimpleState): string {
 }
 
 /// The words of the question before a stop: of the relay `name`, of all, or of
-/// the hive's own relay when it runs `alone`.
+/// the hive's own relay when it runs `alone`. `known` is as in `shownName`.
 export function stopQuestion(
   name: string | null,
   tasks: number,
   alone = false,
+  known: readonly string[] = [],
 ): { heading: string; what: string; note: string; finish: string; handBack: string } {
   const several = tasks > 1;
   return {
@@ -218,7 +221,7 @@ export function stopQuestion(
       ? "Stop contributing?"
       : name === null
         ? "Stop all relays?"
-        : `Stop ${shownName(name)}?`,
+        : `Stop ${shownName(name, known)}?`,
     what: alone
       ? "Forager stops the relay and takes no more tasks from the hive. This window stays open, and Forager's background service keeps running without a relay. To contribute again, choose Start contributing on this page."
       : name === null

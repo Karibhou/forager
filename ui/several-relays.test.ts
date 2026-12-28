@@ -131,3 +131,19 @@ test("the words of a stop say which relays stop", () => {
   assert.match(stopQuestion("bees", 1, true).what, /keeps running without a relay/);
   assert.equal(stopQuestion(null, 2).finish, "Finish the current tasks, then stop");
 });
+
+test("a hive whose name ends as a copy's does keeps its name", () => {
+  const hive = { ...state.hive!, hive_name: "hive-v1.2" };
+  const copy = { ...docs, name: "hive-v1.2.2" };
+  const dotted = {
+    ...state,
+    hive,
+    relays: [{ ...own, name: "hive-v1.2" }, docs, copy],
+  } as AllState;
+  assert.deepEqual(
+    allRows(dotted).map((row) => row.shown),
+    ["hive-v1.2", "hive-v1.2 2", "docs"],
+  );
+  assert.deepEqual(viewOf(dotted, "hive-v1.2.2", []).relay_model, state.relay_model);
+  assert.equal(stopQuestion("hive-v1.2", 1, false, ["hive-v1.2"]).heading, "Stop hive-v1.2?");
+});

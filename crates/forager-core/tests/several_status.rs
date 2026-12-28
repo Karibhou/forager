@@ -130,3 +130,19 @@ fn a_copy_of_a_relay_has_the_name_the_pages_show() {
     let notice = fallback_notice(Some(surface(&before).kind), &after).expect("a notification");
     assert_eq!(notice.title, "docs 2 needs attention");
 }
+
+/// A hive's name can end as the name of a copy does.
+#[test]
+fn a_hive_whose_name_ends_in_a_number_is_not_shown_as_a_copy() {
+    let named = |mode| {
+        let mut state = state(&[row("docs", "Working", true, None)]);
+        state.hive.as_mut().unwrap().hive_name = "hive-v1.2".into();
+        state.relays[0].name = "hive-v1.2".into();
+        state.mode = mode;
+        state
+    };
+    let (before, after) = (named(Mode::Idle), named(Mode::NeedsAttention));
+    assert!(surface(&after).title.ends_with("hive-v1.2 needs attention"), "{}", surface(&after).title);
+    let notice = fallback_notice(Some(surface(&before).kind), &after).expect("a notification");
+    assert_eq!(notice.title, "hive-v1.2 needs attention");
+}

@@ -225,6 +225,25 @@ test("the note on the hive's own relay names the pages as the sidebar does", asy
   );
 });
 
+test("a hive whose name ends as a copy's does keeps its name and its settings", async ({
+  page,
+}) => {
+  const hive = { hub_url: "https://hub.example", hive_name: "hive-v1.2" };
+  const relays = [row("hive-v1.2"), row("hive-v1.2.2"), row("docs"), row("docs.2")];
+  await open(page, { ...working, hive, relays }, []);
+  // The hive's own row has no buttons.
+  await expect(relayRow(page, "hive-v1.2")).toBeVisible();
+  const links = {
+    "hive-v1.2 2": "hive-v1.2",
+    docs: "docs",
+    "docs 2": "docs",
+  };
+  for (const [shown, relay] of Object.entries(links))
+    await expect(
+      relayRow(page, shown).getByRole("link", { name: `Settings: ${shown}`, exact: true }),
+    ).toHaveAttribute("href", `relay-settings.html#${relay}`);
+});
+
 test("the boxes of the form stand two side by side, with Model name when asked for", async ({
   page,
 }) => {

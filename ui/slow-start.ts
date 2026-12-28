@@ -3,7 +3,7 @@
 // image is downloaded first. The card has a bar when hivectl says how much of
 // it is done; an older hivectl does not.
 
-import { shownName } from "./relay-copies.ts";
+import { knownNames, shownName } from "./relay-copies.ts";
 import type { SlowStart } from "./relay-status.ts";
 import { formatElapsed, ownRelayStarts } from "./simple-view-model.ts";
 import { invoke } from "./tauri.ts";
@@ -40,7 +40,8 @@ interface StartingState {
 
 // The hive's own relay needs no name; another one has it.
 const titleText = (state: StartingState, start: SlowStart): string => {
-  const relay = ownRelayStarts(state) ? "the relay" : `the relay ${shownName(start.relay)}`;
+  const known = knownNames(state.hive?.hive_name);
+  const relay = ownRelayStarts(state) ? "the relay" : `the relay ${shownName(start.relay, known)}`;
   return start.downloading ? `Downloading what ${relay} needs` : `Starting ${relay}`;
 };
 
