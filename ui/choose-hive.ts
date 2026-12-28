@@ -16,6 +16,7 @@ import { EFFORT_LEVELS } from "./hive-choice.js";
 import type { CheckResult, RulesCheck } from "./hive-choice.js";
 import type { RelayState } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
+import type { ToolState } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 import { wireAddress } from "./choose-hive-address.js";
@@ -83,6 +84,9 @@ export interface ForagerState extends RelayState {
   // sends neither: the choice is then the hive's, saved by Start.
   default_model?: ModelEffort;
   hive_model?: ModelEffort;
+  // The AI tool the chosen hive has of its own, and the one of every other hive.
+  hive_tool?: string;
+  defaults?: ToolState["defaults"];
   // The limits of a relay for every hive, and the chosen hive's own.
   default_limits?: RelayLimits;
   hive_limits?: RelayLimits;
@@ -177,7 +181,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-start").addEventListener("click", start);
   byId("btn-check-again").addEventListener("click", checkAgain);
   byId("btn-models-again").addEventListener("click", askModelsAgain);
-  byId("tool").addEventListener("change", () => void saveTool());
+  const tool = byId<HTMLSelectElement>("tool");
+  tool.addEventListener("change", () => void saveTool(tool.value));
   byId("model").addEventListener("change", () => {
     // "Another model…" with nothing typed yet is no question for a hive that
     // has already said what it accepts.
