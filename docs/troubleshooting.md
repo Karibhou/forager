@@ -98,7 +98,9 @@ agy runs in the relay's container and has no Google sign-in there, or Google
 ended it. The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
-[Signing in to agy](getting-started.md#signing-in-to-agy)). hive looks every
+[Signing in to agy](getting-started.md#signing-in-to-agy)). For a relay you
+added, choose **Sign in** in its row on **Your relays** or **All relays**: the
+steps are on the relay's own page. hive looks every
 five minutes, so this can stay for about six minutes after you signed in.
 
 ### `FIRST_READING_AWAITED` — "Waiting for agy's first usage reading"
@@ -127,7 +129,9 @@ come yet: your hivectl, or the relay, did not say which (that takes hivectl
 6.434.0). The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
-[Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already
+[Signing in to agy](getting-started.md#signing-in-to-agy)). For a relay you
+added, choose **Sign in** in its row on **Your relays** or **All relays**: the
+steps are on the relay's own page. If agy already
 shows its prompt, wait about six minutes. If the reason stays after that,
 the relay's container image may be older than hive 6.401.1: such a relay does
 not report a reading that comes while it is held. Your hivectl's version does
