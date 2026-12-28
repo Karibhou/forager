@@ -547,6 +547,7 @@ mod tests {
             disabled: false,
             relays: vec!["home-2".into()],
             relay_tools: Default::default(),
+            relay_models: Default::default(),
         };
         let address = HiveAddress::parse("http://home.example:3001").unwrap();
         let none = HashMap::new();
