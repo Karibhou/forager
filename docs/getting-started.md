@@ -263,7 +263,7 @@ hivectl older than 6.434.0 it looks that way until the first reading comes.
 
 Forager reads agy's usage for the Gemini models only. With a Claude model in agy
 the relay takes no tasks, and the Status page says so. Where you choose the
-model, a red line under the choices says so before you start.
+model for a relay, a red line under the choices says so before you start.
 
 hivectl saves the sign-in on this
 computer, in its folder for that hive, each time the relay stops normally, and

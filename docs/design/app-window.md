@@ -83,7 +83,8 @@ scrolls itself:
      (`simple-view.html#quit`). The prototypes do not draw it.
   4. At the foot, what Forager is doing (`.sidebar-status`): a small mark
      and two short lines, the state ("Waiting for work", "Working on a
-     task", "Paused") and the hive's name. Every page shows it.
+     task", "Paused") and the hive's name, or an added relay's name while it
+     starts and no other added one runs. Every page shows it.
 - **Main** (`<main class="main">`) takes the rest. It has 18px of space
   above, 24px at the sides and 20px below, and stacks its children 12px
   apart. When the content is taller than the window, main scrolls and the
