@@ -15,9 +15,10 @@
 # - Test files are left out: anything under a tests/ directory, tests.rs,
 #   *_tests.rs, *.test.ts and *.spec.ts.
 # - So is an inline `#[cfg(test)] mod name { ... }`, wherever in the file it
-#   is. It ends at the first line that is only a `}` at the indentation of the
-#   `mod`, which is where rustfmt puts it. Such a line inside a multi-line
-#   string ends it early, which counts too many lines, never too few.
+#   is. It ends at the first line that is only a `}`, with or without a `//`
+#   comment after it, at the indentation of the `mod`, which is where rustfmt
+#   puts it. Such a line inside a multi-line string ends it early, which counts
+#   too many lines, never too few.
 #
 # --warn reports files that are too long without failing.
 #
@@ -34,7 +35,8 @@ count_lines() {
     FNR == 1 { rust = FILENAME ~ /\.rs$/; in_tests = 0; held = 0 }
     { lines[FILENAME] += 0 }
     in_tests {
-      if ($0 == indent "}") in_tests = 0
+      if (index($0, indent "}") == 1 &&
+          substr($0, length(indent) + 2) ~ /^[ \t]*(\/\/.*)?$/) in_tests = 0
       next
     }
     # Hold back a #[cfg(test)] and the attributes after it until the line
@@ -178,7 +180,7 @@ self_test() {
     printf '#[cfg(test)]\nmod elsewhere;\n'
     printf '#[cfg(test)]\n#[allow(dead_code)]\npub(super) mod middle {\n    fn f() {\n    }\n'
     code 700
-    printf '}\n'
+    printf '} // mod middle\n'
     code 500
     printf '#[cfg(test)]\nmod tests {\n'
     code 700
