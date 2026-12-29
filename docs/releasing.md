@@ -224,11 +224,16 @@ root in the same change:
 
 Installed apps fetch that file from the default branch at startup and once
 a day, sending no credentials and following no redirects, and when the
-running version is on the list the window says so and names the `install`
-version to go back to. A running app drops the warning at its next check
+running version is on the list every status surface says so — the window's
+Status page, the tray line and the window title — naming the `install`
+version to go back to, and a desktop notification raises the warning once,
+when a check first hears of the withdrawal, so contributors with the window
+closed learn of it too. A running app drops the warning at its next check
 once its version is no longer listed, so an entry added by mistake can be
 taken back. Once the fix-forward release is out, point the
-entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
+entry's `install` at it; running apps on the withdrawn version raise the
+notification again, because it names a different version to install.
+Keep `schema` at `1`: a build that meets a schema
 it does not know ignores the list rather than guessing, so a newer schema
 would silently reach no one, and would also clear a warning a running app
 already shows. A missing file clears it too; a check that fails leaves it as
