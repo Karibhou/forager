@@ -120,6 +120,12 @@ version in `Cargo.toml` (`[workspace.package]`), `package.json` and the first
 three in one pull request before tagging; the workflow refuses to publish
 otherwise.
 
+Set the `date` of each new metainfo `<release>` entry to the day that version is
+published, in the same pull request as the version and the description. Software
+centers show it as the release's date, and no check verifies it. If the tag
+slips to another day, or a final release reuses the entry of an earlier test
+release, correct the date on `main` before tagging.
+
 Each new metainfo `<release>` entry must also carry a short, user-facing
 description of what changed in that version, written in the same pull request.
 Software centers such as GNOME Software render that description as the app's
