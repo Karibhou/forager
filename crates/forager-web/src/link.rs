@@ -42,20 +42,28 @@ fn after_scheme(arg: &str) -> Option<&str> {
     scheme.eq_ignore_ascii_case(SCHEME).then_some(&arg[SCHEME.len()..])
 }
 
-/// The page a tab opens at: `/` when no hive is named, and otherwise the
-/// Hives page asking after the named hive — through Welcome first when
-/// consent has not been given, with the hive still named after it. Nothing
-/// but the page and the hive's address is in it, and the address is encoded,
-/// so it cannot end the parameter or name another page.
+/// The page a tab opens at. Without consent it is Welcome. After that it is
+/// Status, or, when a link names a hive, the Hives page asking after it; the
+/// hive stays named on the way through Welcome. Consent alone tells a person
+/// who is set up: the service knows it from its first answer, while the
+/// joined hive is only restored some time after a start. A service that does
+/// not answer decides nothing, and Status says that it does not. Nothing but
+/// the page and the hive's address is in it, and the address is encoded, so
+/// it cannot end the parameter or name another page.
 pub fn landing(hive: Option<&str>, state: &Result<ForagerState, String>) -> String {
-    let Some(hive) = hive else {
-        return "/".into();
-    };
-    let page = match state {
-        Ok(state) if state.setup.consent != CheckResult::Ok => "first-run.html",
-        _ => "choose-hive.html",
-    };
-    format!("/{page}?hive={}", encode_query(hive))
+    let new = matches!(state, Ok(state) if state.setup.consent != CheckResult::Ok);
+    match hive {
+        None if new => "/first-run.html".into(),
+        None => "/simple-view.html".into(),
+        Some(hive) => {
+            let page = if new {
+                "first-run.html"
+            } else {
+                "choose-hive.html"
+            };
+            format!("/{page}?hive={}", encode_query(hive))
+        }
+    }
 }
 
 /// `value` as the value of a query parameter: each byte that is not a plain

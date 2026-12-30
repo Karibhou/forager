@@ -104,6 +104,10 @@ pub const COMMANDS: &[&str] = &[
     "finish_in_browser",
 ];
 
+/// The command of Tauri itself that Preferences calls for the version. The
+/// window registers no command for it, so it is not in [`COMMANDS`].
+const VERSION: &str = "plugin:app|version";
+
 /// What the page does with a command's answer, in place of what the window
 /// process did itself. Sent as `{"action": …}`.
 #[derive(Debug, PartialEq, Serialize)]
@@ -402,6 +406,7 @@ pub async fn run(
             })
         }
         "joined_hives" => with_hivectl(|client| client.joined_hives()).await,
+        VERSION => Ok(json!(env!("CARGO_PKG_VERSION"))),
         "build_commit" => Ok(json!(forager_core::version::build_commit())),
         "finished_tasks" => {
             let days: u16 = a.get("days")?;

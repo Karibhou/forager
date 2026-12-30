@@ -145,6 +145,9 @@ export function wireAddress(): void {
       showFound(found);
     } catch (err) {
       note(fromLink ? `The link did not lead to a hive: ${err}` : `${err}`, true);
+      // The box is below the list of hives, where nobody the link brought
+      // looks. A hive that is found takes the focus, which scrolls to it.
+      if (fromLink) byId("address-note").scrollIntoView({ block: "center" });
     }
   });
   // What was found is not at the address being typed.

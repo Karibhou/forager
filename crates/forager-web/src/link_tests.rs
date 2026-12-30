@@ -47,19 +47,24 @@ fn a_link_that_names_no_hive_says_so() {
 fn the_page_a_tab_opens_at() {
     use forager_core::service::state_machine::ServiceStateMachine;
     let mut state = ServiceStateMachine::initial_state();
-    // Without a link, the tab opens where it always did.
-    assert_eq!(landing(None, &Ok(state.clone())), "/");
+    // A plain start opens Welcome for a person who is not set up.
+    assert_eq!(landing(None, &Ok(state.clone())), "/first-run.html");
     // The first time, Welcome comes before the hive, and names it after it.
     assert_eq!(
         landing(Some("https://hub.example/bees"), &Ok(state.clone())),
         "/first-run.html?hive=https%3A%2F%2Fhub.example%2Fbees"
     );
     state.setup.consent = CheckResult::Ok;
+    // And Status for one who is, also before the joined hive is restored.
+    assert_eq!(state.hive, None);
+    assert_eq!(landing(None, &Ok(state.clone())), "/simple-view.html");
     assert_eq!(
         landing(Some("https://hub.example/bees"), &Ok(state.clone())),
         "/choose-hive.html?hive=https%3A%2F%2Fhub.example%2Fbees"
     );
-    // A service that does not answer decides nothing: the Hives page.
+    // A service that does not answer decides nothing: Status, which says so,
+    // or the Hives page.
+    assert_eq!(landing(None, &Err("no answer".into())), "/simple-view.html");
     assert_eq!(
         landing(Some("https://hub.example/bees"), &Err("no answer".into())),
         "/choose-hive.html?hive=https%3A%2F%2Fhub.example%2Fbees"

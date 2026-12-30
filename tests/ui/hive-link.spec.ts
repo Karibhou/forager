@@ -123,6 +123,34 @@ test("a link whose hive does not answer gets the page's message, and nothing els
   expect(await calls(page, "join_hive", "give_consent")).toEqual([]);
 });
 
+test("the message of a link that fails is in view, below a long list of hives", async ({
+  page,
+}) => {
+  const hives = Array.from({ length: 40 }, (_, at) => ({
+    name: `hive-${at}`,
+    title: null,
+    description: "Works on one thing.",
+    open_work: 3,
+    hub_url: `wss://hive-${at}.example/contribute`,
+    org: null,
+    repository: `example/hive-${at}`,
+    online: true,
+    needs_access: false,
+    joined: false,
+  }));
+  await openHives(page, {
+    get_state: state(null),
+    list_hub_hives: hives,
+    find_hive: "That address did not answer.",
+  });
+
+  const message = section(page).locator("#address-note");
+  await expect(message).toHaveText(/^The link did not lead to a hive: /);
+  await expect(message).toBeInViewport({ ratio: 1 });
+  // The list is what pushes the message out of view.
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+});
+
 test("a page no link reached asks nothing", async ({ page }) => {
   await openHives(page, { find_hive: found });
   await page.goto("/choose-hive");
