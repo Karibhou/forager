@@ -40,9 +40,9 @@ summary page under Artifacts.
 
 ## Script checks on pull requests
 
-Two more jobs in `.github/workflows/ci.yml` run on every pull request
-without a container build. Both are plain Bash scripts, so you can run them
-from the checkout before you push.
+Three more jobs in `.github/workflows/ci.yml` run on every pull request
+without a container build. All of them are plain Bash scripts, so you can
+run them from the checkout before you push.
 
 The `flatpak-permissions-check` job ("Flatpak permissions documentation
 check") runs `scripts/check-flatpak-permissions.sh`. It compares every grant
@@ -83,6 +83,18 @@ the script breaks it. Run the same self-test with:
 
 ```sh
 ./scripts/check-release-version.sh --self-test
+```
+
+The `install-script-check` job runs `shellcheck` and the self-test of
+`scripts/install.sh`, the script that installs, updates and removes Forager.
+The self-test installs from a local folder into a throwaway home, and checks
+the menu entry and link handler, an update that keeps settings, a refused
+bad checksum that leaves the old program in place, a release the maintainers
+withdrew that is refused the same way, a withdrawn-release list that cannot
+be read and does not block the install, and both ways of removing:
+
+```sh
+./scripts/install.sh --self-test
 ```
 
 ## End-to-end tests
