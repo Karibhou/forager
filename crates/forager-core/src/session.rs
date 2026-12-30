@@ -9,7 +9,7 @@
 use crate::{host, join::validate_hive_name};
 use serde::Serialize;
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
@@ -91,6 +91,21 @@ fn piped(command: Command) -> io::Result<(ChildStdin, BufReader<ChildStdout>, Ch
     Ok((input, output, child))
 }
 
+/// The command's exit status, when the system has it soon. A child can close
+/// its pipes a moment before it can be waited for, so after its output ends
+/// the status is asked for again for a short while: saying the command ended
+/// tells a container that is gone from one that only closed its output.
+/// `None` when it still runs after that, which is all that is left to say.
+async fn exit_status(child: &mut Child) -> Option<ExitStatus> {
+    for _ in 0..50 {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    None
+}
+
 /// The screen of a session at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Snapshot {
@@ -109,27 +124,37 @@ pub struct Watch {
     // Dropped first: the loop in the container ends with its input.
     input: ChildStdin,
     output: BufReader<ChildStdout>,
-    _child: Child,
+    child: Child,
     no_screen: bool,
+    /// Why the last snapshot gave nothing, when it did. Kept for
+    /// [`failure`](Watch::failure).
+    failure: Option<String>,
 }
 
 impl Watch {
     /// Run `command`. Needs a Tokio runtime.
     pub fn start(command: Command) -> io::Result<Watch> {
-        let (input, output, _child) = piped(command)?;
+        let (input, output, child) = piped(command)?;
         Ok(Watch {
             input,
             output,
-            _child,
+            child,
             no_screen: false,
+            failure: None,
         })
     }
 
     /// Ask for one snapshot and wait for it, at most `patience`. After `None`
     /// the watch is of no more use, unless there is [no screen](Self::no_screen):
-    /// start another.
+    /// start another. Why it gave nothing is kept for [`failure`](Self::failure).
     pub async fn snapshot(&mut self, patience: Duration) -> Option<Snapshot> {
-        tokio::time::timeout(patience, self.ask()).await.ok()?
+        match tokio::time::timeout(patience, self.ask()).await {
+            Ok(snapshot) => snapshot,
+            Err(_) => {
+                self.failure = Some(format!("no answer within {patience:?}"));
+                None
+            }
+        }
     }
 
     /// Whether the last answer was that this AI tool works without a screen.
@@ -137,20 +162,62 @@ impl Watch {
         self.no_screen
     }
 
+    /// Why the last [`snapshot`](Watch::snapshot) gave nothing, when it did:
+    /// one line of the host command's own facts — it ended, or answered
+    /// nothing — so a log tells a container runtime that is down from a
+    /// session that is quiet. Nothing of what the session shows is in it.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
     async fn ask(&mut self) -> Option<Snapshot> {
         self.no_screen = false;
-        self.input.write_all(b"\n").await.ok()?;
-        self.input.flush().await.ok()?;
+        self.failure = None;
+        if let Err(e) = self.input.write_all(b"\n").await {
+            self.failure = Some(format!("cannot write to it: {e}"));
+            return None;
+        }
+        if let Err(e) = self.input.flush().await {
+            self.failure = Some(format!("cannot write to it: {e}"));
+            return None;
+        }
         let mut answer = Vec::new();
         let mut output = (&mut self.output).take(MAX_SNAPSHOT);
         while !answer.ends_with(END) {
-            if output.read_until(b'\n', &mut answer).await.ok()? == 0 {
-                return None;
+            match output.read_until(b'\n', &mut answer).await {
+                Ok(0) => {
+                    let why = if answer.len() >= MAX_SNAPSHOT as usize {
+                        "it sent more than a screen can hold".to_string()
+                    } else {
+                        // Its exit status, when the system has it, tells a
+                        // container that is gone from one that only closed
+                        // its output.
+                        match exit_status(&mut self.child).await {
+                            Some(status) => format!("the command ended: {status}"),
+                            None => "the command's output ended".to_string(),
+                        }
+                    };
+                    self.failure = Some(why);
+                    return None;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    self.failure = Some(format!("cannot read it: {e}"));
+                    return None;
+                }
             }
         }
         answer.truncate(answer.len() - END.len());
         self.no_screen = answer == b"no screen\n";
-        parse(&String::from_utf8_lossy(&answer))
+        match parse(&String::from_utf8_lossy(&answer)) {
+            Some(snapshot) => Some(snapshot),
+            // A tool that works without a screen is an answer, not a failure.
+            None if self.no_screen => None,
+            None => {
+                self.failure = Some("the answer was not a screen".into());
+                None
+            }
+        }
     }
 }
 
@@ -203,13 +270,14 @@ pub struct Control {
 
 impl Control {
     /// Attach with `command`, which gives [`Session::control_command`], and
-    /// again after `renew`. `None` when that does not work. Needs a Tokio
-    /// runtime.
+    /// again after `renew`. `Err` says why it could not be done, as one line
+    /// of the host command's own facts for the log: it could not be run, it
+    /// ended, or the session never answered. Needs a Tokio runtime.
     pub async fn start(
         command: impl Fn() -> Command + Send + Sync + 'static,
         renew: Duration,
-    ) -> Option<Control> {
-        Some(Control {
+    ) -> Result<Control, String> {
+        Ok(Control {
             line: Line::attach(command()).await?,
             since: Instant::now(),
             command: Box::new(command),
@@ -223,7 +291,7 @@ impl Control {
         if self.since.elapsed() >= self.renew {
             // The new client is there before the old one goes, so the relay
             // never sees nobody.
-            if let Some(line) = Line::attach((self.command)()).await {
+            if let Ok(line) = Line::attach((self.command)()).await {
                 self.line = line;
                 self.since = Instant::now();
             }
@@ -252,15 +320,24 @@ struct Line {
 }
 
 impl Line {
-    async fn attach(command: Command) -> Option<Line> {
-        let (input, output, child) = piped(command).ok()?;
+    /// Attach and wait for tmux to say the session is there. `Err` says why
+    /// that did not happen, as one line for the log: the command could not be
+    /// run, or it ended, or the session did not answer.
+    async fn attach(command: Command) -> Result<Line, String> {
+        let (input, output, child) =
+            piped(command).map_err(|e| format!("could not run it: {e}"))?;
         let mut line = Line {
             input,
             output,
             child,
         };
-        line.wait_for(&["%session-changed "]).await?;
-        Some(line)
+        if line.wait_for(&["%session-changed "]).await.is_none() {
+            return Err(match exit_status(&mut line.child).await {
+                Some(status) => format!("the command ended: {status}"),
+                None => "the session did not answer".into(),
+            });
+        }
+        Ok(line)
     }
 
     async fn run(&mut self, command: &str) -> Option<()> {
