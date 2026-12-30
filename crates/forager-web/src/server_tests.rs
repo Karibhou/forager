@@ -215,6 +215,7 @@ async fn a_ticket_gives_the_cookie_once_and_no_page_holds_the_secret() {
 
 #[tokio::test]
 async fn a_second_start_gets_a_ticket_and_a_page_does_not() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
     let f = fixture();
     let ask = |secret: &str| {
         HttpRequest::post("/launch/ticket")
@@ -243,27 +244,31 @@ async fn a_second_start_gets_a_ticket_and_a_page_does_not() {
 
 #[tokio::test]
 async fn a_link_names_the_page_a_second_starts_tab_opens_at() {
+    // The scripted service of another test must not answer here.
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
     let f = fixture();
     // The hive a link named decides the page, and only the address's own
     // page is named: nothing the caller says picks another one.
-    let ask = |hive: &str| {
+    let ask = |args: Value| {
         HttpRequest::post("/launch/ticket")
             .header("host", HOST)
             .header(guard::SECRET_HEADER, f.app.secret.clone())
             .header("content-type", "application/json")
-            .body(body(json!({ "hive": hive })))
+            .body(body(args))
             .unwrap()
     };
-    for (hive, page) in [
-        ("https://hub.example/bees", "choose-hive.html"),
-        // A service that does not answer decides nothing: the Hives page.
-        // (No service runs here, which is that case.)
-        (
-            "https://hub.example/bees/../../other/page.html",
-            "choose-hive.html",
-        ),
+    let linked = |hive: &str| {
+        let page = format!("/choose-hive.html?hive={}", crate::link::encode_query(hive));
+        (json!({ "hive": hive }), page)
+    };
+    // A service that does not answer decides nothing: the Hives page, and
+    // Status without a link. (No service runs here, which is that case.)
+    for (args, page) in [
+        linked("https://hub.example/bees"),
+        linked("https://hub.example/bees/../../other/page.html"),
+        (json!({}), "/simple-view.html".into()),
     ] {
-        let (status, _, text) = f.send(ask(hive)).await;
+        let (status, _, text) = f.send(ask(args)).await;
         assert_eq!(status, StatusCode::OK, "{text}");
         let address = serde_json::from_str::<Value>(&text).unwrap()["address"]
             .as_str()
@@ -277,23 +282,9 @@ async fn a_link_names_the_page_a_second_starts_tab_opens_at() {
             .body(Body::empty())
             .unwrap();
         let (status, headers, _) = f.send(open).await;
-        assert_eq!(status, StatusCode::SEE_OTHER, "{hive}");
-        assert_eq!(
-            headers[header::LOCATION],
-            format!("/{page}?hive={}", crate::link::encode_query(hive)).as_str(),
-            "{hive}"
-        );
+        assert_eq!(status, StatusCode::SEE_OTHER, "{page}");
+        assert_eq!(headers[header::LOCATION], page.as_str());
     }
-    // An ask that names no hive and no page opens where it always did.
-    let plain = HttpRequest::post("/launch/ticket")
-        .header("host", HOST)
-        .header(guard::SECRET_HEADER, f.app.secret.clone())
-        .header("content-type", "application/json")
-        .body(Body::from("{}"))
-        .unwrap();
-    let (status, _, text) = f.send(plain).await;
-    assert_eq!(status, StatusCode::OK, "{text}");
-    assert!(text.contains("/open?ticket="));
 }
 
 #[tokio::test]

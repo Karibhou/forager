@@ -88,6 +88,9 @@ get a new one.
 Quit the desktop window first: the window and the browser version share one
 background service, and its relays.
 
+- The tab opens at **Status**, or at **Welcome** until you have agreed to the
+  consent statement. That holds for every start, also while Forager runs and
+  after a quit.
 - Starting Forager again while it runs opens a new tab on the Forager that
   already runs. It doesn't start a second one.
 - Closing a tab stops nothing, just as closing the window doesn't.
@@ -178,7 +181,7 @@ FORAGER_UI_DIR=dist target/debug/forager-web \
   the hive is still named after them, so the person the link brought lands
   on it.
 - A link whose hive is not valid, or that does not answer, gets the Hives
-  page's message for it, and nothing else happens.
+  page's message for it, which the page scrolls to, and nothing else happens.
 
 The link is read in `crates/forager-web/src/link.rs`, and the address it
 names is carried through the pages in `ui/linked-hive.ts`.

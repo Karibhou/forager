@@ -139,6 +139,14 @@ async fn a_command_the_browser_does_not_answer_says_so() {
 }
 
 #[tokio::test]
+async fn preferences_gets_the_version_that_runs() {
+    let preferences = repository_file("ui/preferences.ts");
+    assert!(preferences.contains(&format!("(\"{VERSION}\")")));
+    let version = run(VERSION, json!({}), &app()).await;
+    assert_eq!(version, Ok(json!(env!("CARGO_PKG_VERSION"))));
+}
+
+#[tokio::test]
 async fn the_sign_in_commands_ask_for_their_channel() {
     let app = app();
     for command in ["sign_in_github", "sign_in_claude_code"] {
