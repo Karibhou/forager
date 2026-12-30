@@ -820,6 +820,9 @@ session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
   sends it, as it refuses any other website's, and the two origins cannot
   read each other's cookies. The program decides which relay a tab shows; it
   never rests on what the page says about itself.
+- `pages.rs` reads the files of `ui/`: from inside the program when it was
+  built with the feature `embed-ui`, as the released one is, or from the
+  folder `FORAGER_UI_DIR` names.
 - `watch.rs` follows the service as `watch_state()` does. It passes each
   state to every tab, sends `forager://disconnected` while the service
   doesn't answer, and starts the service again a few times. When the service

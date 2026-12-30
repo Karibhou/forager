@@ -20,6 +20,7 @@
 
 use crate::commands;
 use crate::guard::{self, Kind, Refusal, Side};
+use crate::pages::Pages;
 use crate::secret::{Leads, Tickets};
 use crate::session;
 use axum::{
@@ -38,7 +39,6 @@ use futures_util::stream::{self, Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::convert::Infallible;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
@@ -52,8 +52,8 @@ pub struct App {
     pub session_port: u16,
     pub secret: String,
     pub tickets: Tickets,
-    /// The built frontend (`dist/`).
-    pub ui: PathBuf,
+    /// The built frontend.
+    pub ui: Pages,
     pub events: broadcast::Sender<TabEvent>,
     /// The last state, for a tab that starts listening now.
     pub last_state: Mutex<Option<Value>>,
@@ -65,13 +65,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(port: u16, session_port: u16, secret: String, ui: PathBuf) -> Arc<Self> {
+    pub fn new(port: u16, session_port: u16, secret: String, ui: impl Into<Pages>) -> Arc<Self> {
         Arc::new(App {
             port,
             session_port,
             secret,
             tickets: Tickets::default(),
-            ui,
+            ui: ui.into(),
             events: broadcast::channel(256).0,
             last_state: Mutex::new(None),
             sessions: session::Tabs::default(),
@@ -456,17 +456,8 @@ async fn file(State(app): State<Arc<App>>, request: Request) -> Response {
     let Some(relative) = file_path(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let full = app.ui.join(&relative);
-    // A link in the directory must not lead out of it.
-    let inside = match (full.canonicalize(), app.ui.canonicalize()) {
-        (Ok(full), Ok(root)) => full.starts_with(root),
-        _ => false,
-    };
-    if !inside {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    match tokio::fs::read(&full).await {
-        Ok(bytes) => {
+    match app.ui.read(&relative).await {
+        Some(bytes) => {
             let mut headers = HeaderMap::new();
             headers.insert(
                 header::CONTENT_TYPE,
@@ -474,7 +465,7 @@ async fn file(State(app): State<Arc<App>>, request: Request) -> Response {
             );
             (headers, bytes).into_response()
         }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

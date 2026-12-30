@@ -49,6 +49,66 @@ jobs:
           path: target/lcov.info
           if-no-files-found: error
 
+  program:
+    name: Build and start the program (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build forager-web as one file in the pinned image
+        env:
+          CONTAINER_ENGINE: docker
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$ARCH"
+          ./scripts/build-linux.sh --web
+          cd target/web-release
+          sha256sum --check "forager-web-$ARCH.sha256"
+      - name: Start it on this runner
+        env:
+          PROGRAM: target/web-release/forager-web-${{ matrix.arch }}
+        run: |
+          shellcheck scripts/web-launch-test.sh
+          ./scripts/web-launch-test.sh "$PROGRAM" dist
+      # Plain images: what is not in them, the program cannot need.
+      - name: Start it on Debian stable, the newest Ubuntu LTS and Fedora
+        env:
+          PROGRAM: forager-web-${{ matrix.arch }}
+        run: |
+          for image in \
+            docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 \
+            docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd \
+            docker.io/library/fedora:latest@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+          do
+            echo "$image"
+            docker run --rm --init --user "$(id -u):$(id -g)" \
+              --volume "$PWD/target/web-release:/program:ro" \
+              --volume "$PWD/scripts:/scripts:ro" \
+              "$image" bash /scripts/web-launch-test.sh "/program/$PROGRAM"
+          done
+      # Pull request runs keep nothing, so an artifact with this name always
+      # holds code from a branch of this repository, never from a fork. The
+      # release workflow publishes these files.
+      - name: Keep the program
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forager-web-${{ matrix.arch }}
+          path: |
+            target/web-release/forager-web-${{ matrix.arch }}
+            target/web-release/forager-web-${{ matrix.arch }}.sha256
+          if-no-files-found: error
+
   a11y:
     name: Accessibility gate (WebKitGTK)
     runs-on: ubuntu-24.04

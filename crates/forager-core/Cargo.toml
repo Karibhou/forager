@@ -13,7 +13,9 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml_ng = "0.10"
 thiserror = "2.0"
-reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+# rustls, not the system OpenSSL, so that the one program file of the browser
+# version runs on any distribution; it trusts the system's own certificates.
+reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "rustls-tls-native-roots", "system-proxy"] }
 tokio = { version = "1", features = ["rt", "macros", "fs", "process", "io-util", "sync", "time", "signal", "net"] }
 rand = "0.10"
 hex = "0.4"

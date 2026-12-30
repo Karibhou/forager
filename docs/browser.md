@@ -4,10 +4,78 @@ Forager is becoming a browser-first application
 ([#798](https://github.com/hivecommons/forager/issues/798)): its pages run in
 your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
-contributors. `scripts/install.sh` installs, updates and removes it, but the
-one program file it fetches is not published yet.
+contributors. `scripts/install.sh` installs, updates and removes it. The one
+program file it fetches is part of every release from now on; the releases so
+far do not have it. The script also needs a signature beside that file, which
+releases do not carry yet
+([#840](https://github.com/hivecommons/forager/issues/840)); until they do, it
+refuses to install the file, and you can install it by hand as below.
 
-## Trying it
+## The program file
+
+Forager in the browser is one file, `forager-web-x86_64` or
+`forager-web-aarch64`. Its pages are inside it. It needs a Linux system with
+glibc 2.36 or newer, as Fedora, Debian 12 and Ubuntu 24.04 and later have,
+and no desktop toolkit.
+
+### Installing it by hand
+
+The install command in the [README](../README.md#install) does these steps
+for you. To do them yourself:
+
+1. Quit Forager if it runs.
+2. Download the file for your computer (`uname -m` prints which) and the
+   `.sha256` file beside it from the
+   [releases](https://github.com/hivecommons/forager/releases).
+3. In the folder you downloaded them to, check the file, and go on only when
+   it says `OK`:
+
+   ```sh
+   sha256sum --check "forager-web-$(uname -m).sha256"
+   ```
+
+4. Put it in your home folder, and start it:
+
+   ```sh
+   install -D -m 755 "forager-web-$(uname -m)" ~/.local/bin/forager-web
+   ~/.local/bin/forager-web
+   ```
+
+5. For the app menu and for `forager://` links, save this as
+   `~/.local/share/applications/io.github.hivecommons.Forager.desktop`, with
+   your own home folder in the `Exec` line:
+
+   ```ini
+   [Desktop Entry]
+   Type=Application
+   Name=Forager
+   Exec=/home/you/.local/bin/forager-web %u
+   Terminal=false
+   Categories=Development;
+   MimeType=x-scheme-handler/forager;
+   ```
+
+   Then make it the program for those links:
+
+   ```sh
+   xdg-mime default io.github.hivecommons.Forager.desktop x-scheme-handler/forager
+   ```
+
+### The newest build of `main`
+
+Linux CI keeps the file it built from every commit on `main`, so you can try
+it before a release. With the GitHub CLI, signed in:
+
+```sh
+run=$(gh run list -R hivecommons/forager --workflow ci.yml \
+  --branch main --event push --status success --limit 1 \
+  --json databaseId --jq '.[0].databaseId')
+gh run download "$run" -R hivecommons/forager -n "forager-web-$(uname -m)"
+```
+
+Then go on from step 3 above.
+
+## Trying it from a checkout
 
 Build the frontend and the program, then start it from the repository root:
 
@@ -16,6 +84,10 @@ npm ci && npm run build
 cargo build -p forager-web
 FORAGER_UI_DIR=dist target/debug/forager-web
 ```
+
+`FORAGER_UI_DIR` names the folder the pages are read from, also for a program
+that has them inside. To build the one program file instead, see
+[Building Forager](building.md#the-program-for-the-browser).
 
 Forager starts its background service, if it isn't running yet, and opens a
 tab in your default browser. If the computer has no desktop (no `DISPLAY` or
