@@ -95,7 +95,8 @@ the files are functional tests of what the app's pages do, such as relay
 settings, sign-in and feedback. The accessibility gate itself covers every
 page of the app: `a11y-pages.spec.ts` runs the full axe scan per page in
 both colour schemes and the keyboard order per page (once — the scheme
-makes no difference to where the keyboard goes), the two contrast specs
+makes no difference to where the keyboard goes), the spec of each dialog
+checks that it keeps the keyboard inside it, the two contrast specs
 check colour contrast, and `a11y.spec.ts` keeps the prototype the gate was
 built on under test; the manual Orca pass that remains is tracked in
 [`docs/spikes/a11y-gate.md`](spikes/a11y-gate.md). A new `*.spec.ts` file
