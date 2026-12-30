@@ -6,10 +6,8 @@ your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
 contributors. `scripts/install.sh` installs, updates and removes it. The one
 program file it fetches is part of every release from now on; the releases so
-far do not have it. The script also needs a signature beside that file, which
-releases do not carry yet
-([#840](https://github.com/hivecommons/forager/issues/840)); until they do, it
-refuses to install the file, and you can install it by hand as below.
+far do not have it. Every `forager-web` file is signed by the release
+workflow, and the script refuses to install one whose signature does not check.
 
 ## The program file
 
@@ -25,13 +23,19 @@ for you. To do them yourself:
 
 1. Quit Forager if it runs.
 2. Download the file for your computer (`uname -m` prints which) and the
-   `.sha256` file beside it from the
+   `.sha256` and `.sigstore.json` files beside it from the
    [releases](https://github.com/hivecommons/forager/releases).
 3. In the folder you downloaded them to, check the file, and go on only when
-   it says `OK`:
+   both commands succeed. The checksum shows the download is whole; the
+   signature (needs [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+   3 or newer) shows Forager's release workflow built it:
 
    ```sh
-   sha256sum --check "forager-web-$(uname -m).sha256"
+   f="forager-web-$(uname -m)"
+   sha256sum --check "$f.sha256"
+   cosign verify-blob --bundle "$f.sigstore.json" \
+     --certificate-identity-regexp '^https://github\.com/hivecommons/forager/\.github/workflows/release\.yml@refs/tags/v' \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com "$f"
    ```
 
 4. Put it in your home folder, and start it:
@@ -60,20 +64,6 @@ for you. To do them yourself:
    ```sh
    xdg-mime default io.github.hivecommons.Forager.desktop x-scheme-handler/forager
    ```
-
-### The newest build of `main`
-
-Linux CI keeps the file it built from every commit on `main`, so you can try
-it before a release. With the GitHub CLI, signed in:
-
-```sh
-run=$(gh run list -R hivecommons/forager --workflow ci.yml \
-  --branch main --event push --status success --limit 1 \
-  --json databaseId --jq '.[0].databaseId')
-gh run download "$run" -R hivecommons/forager -n "forager-web-$(uname -m)"
-```
-
-Then go on from step 3 above.
 
 ## Trying it from a checkout
 

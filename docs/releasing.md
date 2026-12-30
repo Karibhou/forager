@@ -155,12 +155,12 @@ git tag -a v0.1.0-test.1 -m 'Forager test release'
 git push origin v0.1.0-test.1
 ```
 
-Once the workflow succeeds, the GitHub release contains eight assets:
+Once the workflow succeeds, the GitHub release contains ten assets:
 
 - `Forager-x86_64.flatpak` and `Forager-x86_64.flatpak.sha256`
 - `Forager-aarch64.flatpak` and `Forager-aarch64.flatpak.sha256`
-- `forager-web-x86_64` and `forager-web-x86_64.sha256`
-- `forager-web-aarch64` and `forager-web-aarch64.sha256`
+- `forager-web-x86_64`, `forager-web-x86_64.sha256` and `forager-web-x86_64.sigstore.json`
+- `forager-web-aarch64`, `forager-web-aarch64.sha256` and `forager-web-aarch64.sigstore.json`
 
 To try the Flatpak, download its pair for the architecture shown by `uname -m`, then verify and
 install it (example for ARM64):
@@ -181,14 +181,13 @@ stops at "could not download", and the README says there is no release for
 general use yet and leads testers to [Testing Forager](testing.md).
 
 The installer also needs a keyless cosign bundle (`.sigstore.json`) beside
-each file, and refuses a program without a valid one. The workflow does not
-sign the two files yet, which is the work still open in
-[#840](https://github.com/hivecommons/forager/issues/840), so do not cut a
-release for general use before it does: the script would refuse to install
-it. Sign in `release.yml` itself, in a job that runs for the `v*` tag and has
-`id-token: write`: the installer accepts only that workflow file at a version
-tag, so a reusable workflow in another file would not do. With cosign 3, for
-each file:
+each file, and refuses a program without a valid one. The `publish` job of
+`release.yml` signs both program files before it creates the release, so the
+first `forager-web` asset ever published already carries its bundle. The job
+has `id-token: write` next to `contents: write`, and signing happens in
+`release.yml` itself because the installer accepts only that workflow file at
+a version tag; a reusable workflow in another file would not do. For each
+file, with cosign 3:
 
 ```sh
 cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
