@@ -52,7 +52,8 @@ pub(crate) fn stay() {
 
 /// Runs the tests that change whether Forager is quitting one at a time:
 /// this crate's tests run in parallel, and each needs the quit state to
-/// itself for the turns it takes.
+/// itself for the turns it takes. The tests that give an environment variable
+/// a value of their own (`crate::test_env`) take turns here too.
 #[cfg(test)]
 pub(crate) static TEST_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

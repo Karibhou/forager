@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_env::EnvVar;
 use forager_core::protocol::{CommandExt, Event, EventExt};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -259,32 +260,6 @@ fn the_hive_a_link_named_is_still_named_after_the_statement() {
     );
 }
 
-/// A temporary `XDG_RUNTIME_DIR` for one scripted service, put back once the
-/// test is done with it. Only the commands these tests run read the
-/// variable, through `forager_core::service::socket::default_dir`.
-struct RuntimeDir {
-    was: Option<String>,
-}
-
-impl RuntimeDir {
-    fn at(dir: &std::path::Path) -> Self {
-        let was = std::env::var("XDG_RUNTIME_DIR").ok();
-        // SAFETY: nothing that runs beside this test reads the variable.
-        unsafe { std::env::set_var("XDG_RUNTIME_DIR", dir) };
-        Self { was }
-    }
-}
-
-impl Drop for RuntimeDir {
-    fn drop(&mut self) {
-        // SAFETY: as where it was set.
-        match self.was.as_deref() {
-            Some(was) => unsafe { std::env::set_var("XDG_RUNTIME_DIR", was) },
-            None => unsafe { std::env::remove_var("XDG_RUNTIME_DIR") },
-        }
-    }
-}
-
 /// Answer one call of `quit_forager` with a scripted background service, as
 /// the forager-core tests talk to a real one: it listens on a Unix socket of
 /// a temporary `XDG_RUNTIME_DIR`, which the command reaches through
@@ -314,7 +289,7 @@ async fn quit_answered_by(answer: Event, anyway: bool) -> (Result<Value, String>
         wr.write_all(answer.to_line().unwrap().as_bytes()).await.unwrap();
         Command::from_line(&command).unwrap()
     });
-    let _runtime_dir = RuntimeDir::at(runtime.path());
+    let _runtime_dir = EnvVar::set("XDG_RUNTIME_DIR", runtime.path());
     let app = app();
     let page = tokio::time::timeout(
         std::time::Duration::from_secs(2),

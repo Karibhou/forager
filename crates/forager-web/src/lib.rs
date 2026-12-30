@@ -16,4 +16,6 @@ pub mod service;
 pub mod session;
 pub mod setup;
 pub mod signin;
+#[cfg(test)]
+mod test_env;
 pub mod watch;
