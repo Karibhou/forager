@@ -11,9 +11,11 @@
 //!   names, as the desktop hands a link of Forager's scheme to the program
 //!   (`crate::link`).
 //!
-//! `FORAGER_UI_DIR` names the built frontend (`dist/`); by default it is
-//! `dist` in the current directory. Both processes write the log under the
-//! XDG state dir (`crate::logging`), where the Feedback page reads it from.
+//! The pages are inside the released program (`crate::pages`).
+//! `FORAGER_UI_DIR` names a folder with the built frontend to use instead; a
+//! program built without the pages looks in `dist` in the current directory.
+//! Both processes write the log under the XDG state dir (`crate::logging`),
+//! where the Feedback page reads it from.
 
 fn main() -> anyhow::Result<()> {
     // Before anything else, so both this server process and the `--service`
@@ -34,9 +36,7 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let browser = !args.iter().any(|a| a == "--no-browser");
-    let ui = std::env::var_os("FORAGER_UI_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("dist"));
+    let ui = forager_web::pages::Pages::chosen(std::env::var_os("FORAGER_UI_DIR"));
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?

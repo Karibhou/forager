@@ -49,5 +49,6 @@ The command adds Forager to the app menu and registers the `forager://` link
 ## More
 
 - [Using Forager](docs/using-forager.md)
+- [Installing it by hand](docs/browser.md#installing-it-by-hand), without the script
 - [Contributing](CONTRIBUTING.md) and [building it](docs/building.md)
 - [Security](SECURITY.md)

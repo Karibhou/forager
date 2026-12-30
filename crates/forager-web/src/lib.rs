@@ -8,6 +8,7 @@ pub mod guard;
 pub mod launch;
 pub mod link;
 pub mod logging;
+pub mod pages;
 pub mod peer;
 pub mod secret;
 pub mod server;

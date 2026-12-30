@@ -1,6 +1,7 @@
 //! Starting Forager: one Forager runs at a time, and every start opens a tab
 //! on it.
 
+use crate::pages::Pages;
 use crate::peer::OwnUser;
 use crate::secret::{
     Running, random_hex, read_running, remove_running, running_file, write_running,
@@ -8,7 +9,6 @@ use crate::secret::{
 use crate::server::{self, App};
 use forager_core::service::{ensure_service_running, get_service_state, socket};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
 use std::time::Duration;
 use tracing::{info, warn};
 
@@ -18,7 +18,7 @@ pub const PORT: u16 = 47837;
 
 /// Start Forager, or open a tab on the one that runs. A link that names a
 /// hive (`crate::link`) decides the page the tab opens at.
-pub async fn start(ui: PathBuf, browser: bool, hive: Option<String>) -> anyhow::Result<()> {
+pub async fn start(ui: Pages, browser: bool, hive: Option<String>) -> anyhow::Result<()> {
     let file = running_file(&socket::default_dir());
     if let Some(running) = read_running(&file) {
         match ask_for_tab(&running, hive.as_deref()).await {

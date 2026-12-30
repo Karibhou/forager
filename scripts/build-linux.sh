@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak ) ]]; then
-  echo "Usage: $0 [--test|--coverage|--flatpak]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak && $mode != --web ) ]]; then
+  echo "Usage: $0 [--test|--coverage|--flatpak|--web]" >&2
   exit 2
 fi
 
@@ -73,8 +73,27 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
   bash -euo pipefail -c '
   npm ci --no-audit --no-fund
   npm run build
-  cargo build --locked --release -p forager --features custom-protocol
   mode=${1:-}
+  if [[ $mode == --web ]]; then
+    # Forager in the browser as one program file, named as scripts/install.sh
+    # fetches it, with its checksum.
+    cargo build --locked --release -p forager-web --features embed-ui
+    out=target/web-release
+    file=forager-web-$(uname -m)
+    rm -rf "$out" && mkdir -p "$out"
+    strip -o "$out/$file" target/release/forager-web
+    chmod 755 "$out/$file"
+    # It must run on any normal Linux system, so it may use the C library and
+    # the compiler support library, and nothing else.
+    needed=$(readelf --dynamic "$out/$file" | sed -n "s/.*(NEEDED).*\[\(.*\)\].*/\1/p")
+    if other=$(grep -Ev "^(libc|libm|libgcc_s|ld-linux-.*)\.so\.[0-9]+$" <<< "$needed"); then
+      echo "The program needs libraries that a system may not have: $other" >&2
+      exit 1
+    fi
+    (cd "$out" && sha256sum "$file" > "$file.sha256")
+    exit 0
+  fi
+  cargo build --locked --release -p forager --features custom-protocol
   if [[ $mode == --test || $mode == --coverage ]]; then
     # Keep every test log so the credential scan can read it afterwards.
     logs=target/test-logs

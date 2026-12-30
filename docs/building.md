@@ -38,6 +38,27 @@ report on x86_64 and saves it as the `rust-lcov` artifact of the
 Linux CI run, for pull requests and for `main`. Download it from the run's
 summary page under Artifacts.
 
+## The program for the browser
+
+`./scripts/build-linux.sh --web` builds [Forager in the
+browser](browser.md) as one program file, without the Tauri app. The feature
+`embed-ui` of `forager-web` puts the built pages into the program. The script
+writes `forager-web-<arch>` and its `.sha256` file to `target/web-release/`,
+under the names `scripts/install.sh` fetches, and fails when the program
+needs any library besides the C library and libgcc.
+
+`scripts/web-launch-test.sh` then starts that file on its own, in an empty
+folder with a throwaway home, and checks that it serves its pages, refuses a
+request without its secret, opens a second tab instead of a second Forager,
+and leaves nothing running after a quit:
+
+```sh
+./scripts/web-launch-test.sh "target/web-release/forager-web-$(uname -m)" dist
+```
+
+The `program` job of Linux CI does both on x86_64 and ARM64 for every pull
+request, and starts the file in plain Debian, Ubuntu and Fedora images too.
+
 ## Script checks on pull requests
 
 Three more jobs in `.github/workflows/ci.yml` run on every pull request
@@ -174,8 +195,8 @@ A green check does not mean that every mutant was caught, or even that all of
 them were run. When the summary says "Mutants not measured", the run stopped
 early, for example at its 45-minute limit, and the list is incomplete.
 
-To run it locally on Linux, you need Rust, a C compiler, `pkg-config` and the
-OpenSSL development headers. Commit your change, then run:
+To run it locally on Linux, you need Rust and a C compiler. Commit your
+change, then run:
 
 ```sh
 cargo install --locked --version 0.9.154 cargo-nextest
