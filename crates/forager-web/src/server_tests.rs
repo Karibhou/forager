@@ -22,6 +22,7 @@ fn fixture() -> Fixture {
     std::fs::write(ui.path().join("session.html"), "<!DOCTYPE html><p>Session</p>").unwrap();
     std::fs::create_dir(ui.path().join("help")).unwrap();
     std::fs::write(ui.path().join("help/troubleshooting.html"), "<p>Help</p>").unwrap();
+    std::fs::write(ui.path().join("skin.css"), "/* own look */").unwrap();
     std::fs::write(ui.path().join(".hidden"), "no").unwrap();
     let app = App::new(
         PORT,
@@ -285,6 +286,23 @@ async fn a_link_names_the_page_a_second_starts_tab_opens_at() {
         assert_eq!(status, StatusCode::SEE_OTHER, "{page}");
         assert_eq!(headers[header::LOCATION], page.as_str());
     }
+}
+
+/// The pages of a program that has no background service: they load the skin,
+/// and it is Forager's own look, the file that was built.
+#[tokio::test]
+async fn the_skin_is_a_stylesheet_of_forager_and_only_for_its_own_tabs() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
+    let f = fixture();
+    let (status, headers, text) = f.send(f.page("/skin.css").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(headers[header::CONTENT_TYPE], "text/css; charset=utf-8");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(text, "/* own look */");
+
+    let stranger = HttpRequest::get("/skin.css").header("host", HOST).body(Body::empty()).unwrap();
+    let (status, _, _) = f.send(stranger).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
