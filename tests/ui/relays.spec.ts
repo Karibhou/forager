@@ -104,7 +104,12 @@ const row = (page: Page, name: string) =>
 
 test("adds a relay with its role, then starts, pauses and stops it alone", async ({ page }) => {
   await open(page, []);
-  await expect(row(page, "bees")).toContainText("Not running.");
+  await expect(row(page, "bees")).toContainText("Not running");
+  // The card says whose relay it is, and what it runs with.
+  await expect(row(page, "bees")).toContainText("The hive's own relay");
+  await expect(row(page, "bees")).toContainText("AI tool");
+  await expect(row(page, "bees")).toContainText("Claude Code");
+  await expect(row(page, "bees")).toContainText("opus · effort medium");
   // The model and effort saved for the hive's own relay are filled in.
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("opus");
   await expect(page.getByLabel("Effort")).toHaveValue("medium");
@@ -114,14 +119,18 @@ test("adds a relay with its role, then starts, pauses and stops it alone", async
   await page.getByRole("button", { name: "Add relay" }).click();
   await expect(page.getByRole("status")).toHaveText("Added bees-review. Choose Start to run it.");
   const relay = row(page, "bees-review");
-  await expect(relay).toContainText("Not started by Forager (role: reviewer)");
+  await expect(relay).toContainText("Not started by Forager");
+  await expect(relay).toContainText("A relay you added");
+  await expect(relay).toContainText("reviewer");
 
   await relay.getByRole("button", { name: "Start" }).click();
-  await expect(relay).toContainText("Working (role: reviewer) — owner/repo #7");
+  await expect(relay).toContainText("Working");
+  await expect(relay).toContainText("owner/repo #7");
   await relay.getByRole("button", { name: "Pause" }).click();
   await expect(relay).toContainText("Paused");
   await relay.getByRole("button", { name: "Resume" }).click();
-  await relay.getByRole("button", { name: "Hand the task back and stop" }).click();
+  await stop(page, "bees-review").click();
+  await confirmStop(page);
   await expect(relay).toContainText("Not started by Forager");
 
   expect(await calls(page)).toEqual([
@@ -176,7 +185,8 @@ test("the remove dialog keeps the keyboard inside it, and Escape leaves it", asy
 test("a relay that does not start says why, without an internal code", async ({ page }) => {
   await open(page, ["broken"]);
   await row(page, "broken").getByRole("button", { name: "Start" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
+  // The error is on that relay's card only.
+  await expect(row(page, "broken").getByRole("alert")).toHaveText(
     "Could not start broken: The relay could not be started",
   );
 });
@@ -229,7 +239,9 @@ const release = (page: Page) =>
   page.evaluate(() => (window as unknown as { release(): void }).release());
 
 const stop = (page: Page, name: string) =>
-  row(page, name).getByRole("button", { name: "Hand the task back and stop" });
+  row(page, name).getByRole("button", { name: `Stop: ${name}`, exact: true });
+const confirmStop = (page: Page) =>
+  page.getByRole("dialog").getByRole("button", { name: "Hand the task back and stop now" }).click();
 
 // The page with bees-review at work and the start of `next` under way.
 const openWhileStarting = async (page: Page, next: string) => {
@@ -259,6 +271,7 @@ test("a button pressed while another relay starts says to wait, and works afterw
   expect((await calls(page)).filter((call) => call.startsWith("quit"))).toEqual([]);
 
   await stop(page, "bees-review").press("Enter");
+  await confirmStop(page);
   await expect(row(page, "bees-review")).toContainText("Not started by Forager");
 });
 
@@ -290,7 +303,7 @@ test("the wait line makes way for why the start failed", async ({ page }) => {
     "Forager is still starting broken. Try again when that is done.",
   );
   await release(page);
-  await expect(page.getByRole("alert")).toHaveText(
+  await expect(row(page, "broken").getByRole("alert")).toHaveText(
     "Could not start broken: The relay could not be started",
   );
   await expect(page.getByRole("status")).toHaveText("");
@@ -307,5 +320,6 @@ test("a button pressed as soon as the page says Started is not lost", async ({ p
   });
   await release(page);
   await expect(row(page, "bees-scan")).toContainText("Working");
+  await confirmStop(page);
   await expect(row(page, "bees-review")).toContainText("Not started by Forager");
 });

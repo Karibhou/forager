@@ -54,7 +54,7 @@ import {
 } from "./simple-view-cards.ts";
 import { renderStop, renderQuit, openQuitAtHash, wireDialogs } from "./simple-view-dialogs.ts";
 import {
-  showRows,
+  refreshCards,
   allRowsNow,
   choose,
   ofRelay,
@@ -62,6 +62,8 @@ import {
   saidOf,
   announceAll,
   renderAll,
+  allNoNewTasks,
+  askJoined,
 } from "./simple-view-relays.ts";
 
 // Where the keyboard focus goes when the control that had it goes: to what
@@ -404,10 +406,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("task-link").addEventListener("click", (event) => void openTask(event));
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {
+    if (!byId("all-relays").hidden) return allNoNewTasks(checkbox.checked);
     await send("set_no_new_tasks", { enabled: checkbox.checked, ...ofRelay() });
     checkbox.checked = page.state?.mode === "Draining";
   });
   wireDialogs();
+  window.addEventListener("focus", () => void askJoined());
   window.addEventListener("hashchange", () => {
     openQuitAtHash();
     const before = page.relay;
@@ -439,6 +443,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(() => {
     renderDetails();
     renderBeside();
-    if (several() && page.relay === null) showRows(allRowsNow());
+    if (!byId("all-relays").hidden) refreshCards();
   }, 15_000);
 });

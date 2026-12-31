@@ -1,8 +1,10 @@
 // Your relays: the relays of the chosen hive, each with its role, state and
 // task, and adding, starting, pausing, stopping and removing the named ones.
 
-import { relayAddress } from "./all-relays.js";
-import { copyOf, knownNames, shownName } from "./relay-copies.js";
+import { knownNames, shownName } from "./relay-copies.js";
+import { relayCards } from "./relay-cards-model.js";
+import { openCardWork, relayCardList } from "./relay-cards.js";
+import type { CardAction, CardHandlers } from "./relay-cards.js";
 import {
   ANOTHER_MODEL,
   EFFORT_LEVELS,
@@ -15,13 +17,14 @@ import {
 } from "./hive-choice.js";
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
-import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
-import type { RelayAction, RelaysPageState } from "./relays-model.js";
+import { hasTask } from "./relays-model.js";
+import type { RelaysPageState } from "./relays-model.js";
 import { takePrefill } from "./relay-prefill.js";
 import type { RelayPrefill } from "./relay-prefill.js";
 import { takeSaved } from "./saved-news.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
-import { startCancelled, startFailure } from "./relay-status.js";
+import { relayStopped, startCancelled, startFailure, works } from "./relay-status.js";
+import { stopQuestion } from "./several-relays.js";
 import { slowStartCard } from "./slow-start.js";
 import {
   effortInName,
@@ -45,13 +48,12 @@ let state: RelaysPageState | null = null;
 // Whether the background service answers: then `state` is what it is doing.
 let connected = false;
 let joined: JoinedHive[] = [];
+let stopping: string | null = null;
 const known = (): string[] => knownNames(state?.hive?.hive_name, joined);
 // One request at a time: a start takes a while, and the service refuses
 // other changes meanwhile. Buttons stay enabled, so none loses the focus.
 // While a request runs this is what it does, such as "starting scan".
 let busy: string | null = null;
-// What the list shows, so it is rebuilt only when that changes.
-let shown = "";
 // The AI tool picked for the relay to add: Forager's own until another is.
 let tool: string | null = null;
 // The hive and tool the Model list and the rules under the form are for.
@@ -97,99 +99,24 @@ function renderSidebar(): void {
   byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
 }
 
+// The cards of the relays, the same as on the Status page. An error of one
+// relay is on its card only, so the presses that fail say it there.
+const cardErrors: Record<string, string> = {};
+
+const cardHandlers: CardHandlers = {
+  act,
+  open: (event, work) => void openCardWork(event, work, byId("error")),
+  session: (name) => void openSession(name),
+  linkName: false,
+  signInPage: "simple-view.html",
+};
+
+const showCards = relayCardList(byId("relays"), cardHandlers);
+
 function renderList(): void {
   if (!state) return;
-  const current = state;
-  const rows = relayPageRows(current, joined).map((row) => ({
-    ...row,
-    labels: row.actions.map((action) => actionLabel(action, hasTask(current, row.name))),
-  }));
-  const next = JSON.stringify([rows, known()]);
-  if (next === shown) return;
-  shown = next;
-
-  const list = byId("relays");
-  const active = document.activeElement;
-  const focused = list.contains(active) ? (active as HTMLElement) : null;
-  const focusedRow = focused?.closest<HTMLElement>("li")?.dataset.relay;
-  const focusedAction = focused?.dataset.action;
-  let target: HTMLElement | null = focused ? byId("list-heading") : null;
-
-  list.replaceChildren(
-    ...rows.map((row) => {
-      const item = document.createElement("li");
-      item.className = "row";
-      item.dataset.relay = row.name;
-      const about = document.createElement("div");
-      about.className = "row-text";
-      const name = document.createElement("h3");
-      name.className = "row-label row-label-strong";
-      name.textContent = shownName(row.name, known());
-      name.tabIndex = -1;
-      const text = document.createElement("p");
-      text.className = "row-desc";
-      text.textContent = row.text;
-      about.append(name, text);
-      item.append(about);
-      if (row.name === focusedRow) target = name;
-      const actions = document.createElement("div");
-      actions.className = "actions";
-      if (row.signIn) {
-        const link = document.createElement("a");
-        link.className = "btn btn-primary";
-        link.dataset.action = "sign-in";
-        link.textContent = "Sign in";
-        link.href = `simple-view.html${relayAddress(row.name)}`;
-        link.setAttribute("aria-label", `Sign in: ${shownName(row.name, known())}`);
-        if (row.name === focusedRow && focusedAction === "sign-in") target = link;
-        actions.append(link);
-      }
-      if (row.own) {
-        const note = document.createElement("p");
-        note.className = "row-desc";
-        note.textContent =
-          "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.";
-        about.append(note);
-        if (row.signIn) item.append(actions);
-        return item;
-      }
-      row.actions.forEach((action, i) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn";
-        button.dataset.action = action;
-        button.textContent = row.labels[i];
-        // The rows have the same buttons: say which relay each one is for.
-        button.setAttribute("aria-label", `${row.labels[i]}: ${shownName(row.name, known())}`);
-        button.addEventListener("click", () => act(action, row.name));
-        if (row.name === focusedRow && action === focusedAction) target = button;
-        actions.append(button);
-      });
-      // A relay that can be stopped runs, so it has a session to look at.
-      if (row.actions.includes("stop")) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn";
-        button.dataset.action = "session";
-        button.textContent = "Open session";
-        button.setAttribute("aria-label", `Open session: ${shownName(row.name, known())}`);
-        button.addEventListener("click", () => void openSession(row.name));
-        if (row.name === focusedRow && focusedAction === "session") target = button;
-        actions.append(button);
-      }
-      const settings = document.createElement("a");
-      settings.className = "btn";
-      settings.dataset.action = "settings";
-      settings.textContent = "Settings";
-      settings.href = `relay-settings.html#${encodeURIComponent(copyOf(row.name, known()).relay)}`;
-      settings.setAttribute("aria-label", `Settings: ${shownName(row.name, known())}`);
-      if (row.name === focusedRow && focusedAction === "settings") target = settings;
-      actions.append(settings);
-      item.append(actions);
-      return item;
-    }),
-  );
-  target?.focus();
+  showCards(relayCards(state, joined, 0, true), cardErrors);
+  if (stopping !== null) renderStop(stopping);
 }
 
 function render(): void {
@@ -197,6 +124,8 @@ function render(): void {
   byId("no-hive").hidden = state === null || hive !== null;
   byId("list-section").hidden = hive === null;
   byId("add-section").hidden = hive === null;
+  // The heading names the hive, as the approved look has it.
+  if (hive !== null) byId("list-heading").textContent = `Relays for ${hive}`;
   renderSidebar();
   showSlowStart(state);
   // The card says that a relay starts; "Starting docs…" would say it again.
@@ -343,11 +272,13 @@ async function showRules(hive: string, tool: string, filled: RelayPrefill | null
 
 // Run one request and show what came of it. Says whether it went through. The
 // outcome is said last, when the list shows it and the next press counts.
+// `relay` names the card an error of the request belongs on.
 async function run(
   doing: string,
   done: string,
   failed: string,
   request: () => Promise<RelaysPageState>,
+  relay?: string,
 ): Promise<boolean> {
   if (mustWait()) return false;
   // "Starting scan…" is "starting scan" inside a sentence.
@@ -355,6 +286,7 @@ async function run(
   busy = now;
   fail("");
   say(doing);
+  if (relay !== undefined) delete cardErrors[relay];
   let problem: string | null = null;
   let cancelled = false;
   try {
@@ -370,57 +302,107 @@ async function run(
   busy = null;
   render();
   say(problem === null ? done : cancelled ? problem : "");
-  if (problem !== null && !cancelled) fail(problem);
+  if (problem !== null && !cancelled) {
+    // An error of one relay is on that relay's card only.
+    if (relay !== undefined) {
+      cardErrors[relay] = problem;
+      renderList();
+    } else fail(problem);
+  }
   // What a press was told meanwhile is no longer true.
   else if (byId("error").textContent === waitText(now)) fail("");
   return problem === null;
 }
 
-function act(action: RelayAction, relay: string): void {
+function act(action: CardAction, relay: string): void {
   if (action === "remove") {
     if (!mustWait()) askRemove(relay);
     return;
   }
-  const send = (command: string, args = {}) => invoke<RelaysPageState>(command, { relay, ...args });
+  if (action === "stop") {
+    if (!mustWait() && renderStop(relay)) {
+      stopping = relay;
+      byId<HTMLDialogElement>("stop-dialog").showModal();
+    }
+    return;
+  }
+  // The service knows the hive's own relay as the one without a name.
+  const own = relay === state?.hive?.hive_name;
+  const send = (command: string, args = {}) =>
+    invoke<RelaysPageState>(command, { ...(own ? {} : { relay }), ...args });
   const shown = shownName(relay, known());
   switch (action) {
     case "start":
-      void run(`Starting ${shown}…`, `Started ${shown}.`, `Could not start ${shown}`, () =>
-        send("start_contributing"),
+      void run(
+        `Starting ${shown}…`,
+        `Started ${shown}.`,
+        `Could not start ${shown}`,
+        () => send("start_contributing"),
+        relay,
       );
       break;
     case "pause":
-      void run(`Pausing ${shown}…`, `Paused ${shown}.`, `Could not pause ${shown}`, () =>
-        send("pause"),
+      void run(
+        `Pausing ${shown}…`,
+        `Paused ${shown}.`,
+        `Could not pause ${shown}`,
+        () => send("pause"),
+        relay,
       );
       break;
     case "resume":
-      void run(`Resuming ${shown}…`, `Resumed ${shown}.`, `Could not resume ${shown}`, () =>
-        send("resume"),
-      );
-      break;
-    case "finish":
       void run(
-        `Asking ${shown} to finish…`,
-        `${shown} stops when its task is done.`,
-        `Could not stop ${shown}`,
-        () => send("quit", { finishFirst: true }),
-      );
-      break;
-    case "stop":
-      void run(`Stopping ${shown}…`, `Stopped ${shown}.`, `Could not stop ${shown}`, () =>
-        send("quit", { finishFirst: false }),
+        `Resuming ${shown}…`,
+        `Resumed ${shown}.`,
+        `Could not resume ${shown}`,
+        () => send("resume"),
+        relay,
       );
       break;
   }
 }
 
+function renderStop(name: string): boolean {
+  const row =
+    state?.relays?.find((row) => row.name === name) ??
+    (name === state?.hive?.hive_name ? state : null);
+  if (!row || relayStopped(row)) {
+    byId<HTMLDialogElement>("stop-dialog").close();
+    return false;
+  }
+  const busy = works(row);
+  const words = stopQuestion(name, Number(busy), false, known());
+  byId("stop-heading").textContent = words.heading;
+  byId("stop-what").textContent = words.what;
+  byId("stop-task-note").textContent = words.note;
+  byId("stop-finish").textContent = words.finish;
+  byId("stop-hand-back").textContent = words.handBack;
+  byId("stop-task-note").hidden = !busy;
+  byId("stop-finish").hidden = !busy;
+  byId("stop-hand-back").hidden = !busy;
+  byId("stop-now").hidden = busy;
+  return true;
+}
+
+function stopRelay(relay: string, finishFirst: boolean): void {
+  const shown = shownName(relay, known());
+  void run(
+    finishFirst ? `Asking ${shown} to finish…` : `Stopping ${shown}…`,
+    finishFirst ? `${shown} stops when its task is done.` : `Stopped ${shown}.`,
+    `Could not stop ${shown}`,
+    () => invoke<RelaysPageState>("quit", { relay, finishFirst }),
+    relay,
+  );
+}
+
 // Open the window with the session of `relay`. It changes nothing, so it need
-// not wait for another request.
+// not wait for another request. The hive's own relay has no name to the
+// service, like everywhere else.
 async function openSession(relay: string): Promise<void> {
   fail("");
+  const own = relay === state?.hive?.hive_name;
   try {
-    await invoke("open_session", { relay });
+    await invoke("open_session", own ? {} : { relay });
   } catch (err) {
     fail(`Could not open the session of ${shownName(relay, known())}: ${err}`);
   }
@@ -483,14 +465,35 @@ document.addEventListener("DOMContentLoaded", async () => {
     event.preventDefault();
     void add();
   });
+  const stopDialog = byId<HTMLDialogElement>("stop-dialog");
+  byId("stop-cancel").addEventListener("click", () => stopDialog.close());
+  stopDialog.addEventListener("close", () => {
+    const trigger = [...byId("relays").querySelectorAll<HTMLElement>("[data-relay]")]
+      .find((card) => card.dataset.relay === stopping)
+      ?.querySelector<HTMLElement>('[data-control="stop"]');
+    stopping = null;
+    if (document.activeElement === document.body) (trigger ?? byId("list-heading")).focus();
+  });
+  for (const id of ["stop-finish", "stop-hand-back", "stop-now"]) {
+    byId(id).addEventListener("click", () => {
+      const relay = stopping;
+      stopDialog.close();
+      if (relay !== null) stopRelay(relay, id === "stop-finish");
+    });
+  }
+
   const dialog = byId<HTMLDialogElement>("remove-dialog");
   byId("remove-cancel").addEventListener("click", () => dialog.close());
   byId("remove-confirm").addEventListener("click", () => {
     dialog.close();
     const name = removing;
     if (name === null) return;
-    void run(`Removing ${name}…`, `Removed ${name}.`, `Could not remove ${name}`, () =>
-      invoke<RelaysPageState>("remove_relay", { name }),
+    void run(
+      `Removing ${name}…`,
+      `Removed ${name}.`,
+      `Could not remove ${name}`,
+      () => invoke<RelaysPageState>("remove_relay", { name }),
+      name,
     );
   });
   // A relay added or removed with hivectl while Forager was in the background.

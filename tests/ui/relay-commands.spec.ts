@@ -86,7 +86,7 @@ test("Start again in the list asks for every relay that ran until the restart", 
   };
   const paused = { ...state, mode: "NeedsAttention", reason, relay: null, task: null };
   await open(page, { ...paused, relays: [docs] }, { pending: "start_contributing" });
-  await item(page, "bees").getByRole("button", { name: "Start again: bees" }).click();
+  await item(page, "bees").getByRole("button", { name: "Start: bees" }).click();
   expect(await calls(page)).toEqual([["start_contributing", { resume: true }]]);
   await expect(item(page, "bees")).toContainText("Starting…");
 });
@@ -213,6 +213,6 @@ test("the page of a copy too many has no Keep contributing", async ({ page }) =>
   );
   await expect(page.getByRole("button", { name: "Keep contributing" })).toHaveCount(0);
   await page.locator(".nav-relays").getByRole("link", { name: "All relays" }).click();
-  await expect(page.locator("#stop-hint")).toContainText("One relay stops");
+  await expect(page.locator("#all-summary-working")).toContainText("One relay stops");
   await expect(page.getByRole("button", { name: "Keep contributing" })).toHaveCount(0);
 });

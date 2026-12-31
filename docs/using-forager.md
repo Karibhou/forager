@@ -208,8 +208,9 @@ refuses to start, or stops, a relay when:
   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
 
 The window shows the reason in each case, also for a relay you added, until you
-start it again or choose **Dismiss** in the list of all relays. A relay you
-added that took all its new tasks is not listed: it ended as it should. The
+start it again or choose **Dismiss** on its card. A relay you
+added that took all its new tasks is listed as not running again: it ended as
+it should. The
 [troubleshooting page](troubleshooting.md) explains what each reason
 means and what to do about it.
 
@@ -284,12 +285,12 @@ of Forager stops it.
 "Before you start", choose **Run more than one relay**. The "Your relays"
 screen lists every relay of the hive with its role, state and task. Add a
 relay there with its own name, role, model and effort, then press Start on
-its row; Pause, Resume, Stop and Remove act on that relay alone. While it has
+its card; Pause, Resume, Stop and Remove act on that relay alone. While it has
 a task, you can let it finish the task and then stop, or hand the task back
 and stop now. The name keeps the
 relay's files, its container and its place on the hive apart from the
 others. hivectl keeps the relay's model and effort, and Forager keeps its
-role and its own memory and CPU limits. **Settings** on its row changes them,
+role and its own memory and CPU limits. **Settings** on its card changes them,
 from its next start: see
 [Settings for one relay](getting-started.md#settings-for-one-relay). The quota
 reserve is one setting for all your relays: they share one AI account, and
@@ -357,7 +358,9 @@ The sidebar leads to your finished work, the hives, the preferences and the
 help; the role, the isolation and the quota in words are under "Details".
 
 At the foot of the sidebar, above what Forager is doing, are the time and the
-date, in your computer's time zone and way of writing them. Drag the edge
+date, in your computer's time zone and way of writing them. The pages without
+the sidebar have them too: in the top line of the session tab, beside "Take
+control", and beside the tools of the windows such as Welcome. Drag the edge
 between the sidebar and the page to make the sidebar wider, for example to
 read long relay names. With the edge focused, Left and Right move it in
 16-pixel steps, Home jumps to the 160-pixel minimum, and End jumps to half
