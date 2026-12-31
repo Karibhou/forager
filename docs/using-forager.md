@@ -356,6 +356,16 @@ their own words, colour and mark, and a screen reader hears each change.
 The sidebar leads to your finished work, the hives, the preferences and the
 help; the role, the isolation and the quota in words are under "Details".
 
+At the foot of the sidebar, above what Forager is doing, are the time and the
+date, in your computer's time zone and way of writing them. Drag the edge
+between the sidebar and the page to make the sidebar wider, for example to
+read long relay names. With the edge focused, Left and Right move it in
+16-pixel steps, Home jumps to the 160-pixel minimum, and End jumps to half
+the window width. Double-click the edge or press Enter to restore the
+188-pixel default. Escape cancels a drag. The browser remembers the width
+across pages. Below 720 pixels, the sidebar shows icons and the time, and
+the resize control is hidden.
+
 "Recent work", below, has your last three finished tasks. "See all" opens the
 Activity page with the last 24 hours, 7 days or 30 days, from the list the
 hive keeps.
