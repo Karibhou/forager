@@ -1,15 +1,17 @@
 // Choose-hive screen: the hub's hives, joining through hivectl, and the
 // chosen hive's rules set against the contributor's model and effort.
 //
-// The screen is split into six files: this one holds what the parts of the
+// The screen is split into files: this one holds what the parts of the
 // screen share — the state the service reports, in one `page` object, and
 // the helpers every part calls — and wires the page's controls;
 // choose-hive-list.ts holds the hub's list of hives and joining;
 // choose-hive-joined.ts the list of the hives already joined;
 // choose-hive-address.ts joining a hive by its own address;
+// choose-hive-linked.ts the card of a hive opened from its page;
 // choose-hive-setup.ts the chosen hive's rules and the model and effort
-// checked against them; choose-hive-start.ts the relay, the role, the share
-// to keep and Start. The parts import nothing of the screen but this
+// checked against them; choose-hive-saved-tool.ts the AI tool saved on the
+// hive's hivectl profile; choose-hive-limits.ts the limits;
+// choose-hive-start.ts the relay, the role, the share to keep and Start. The parts import nothing of the screen but this
 // module: what one part needs from another is routed through it.
 
 import { EFFORT_LEVELS } from "./hive-choice.js";
@@ -20,7 +22,8 @@ import { onToolPick } from "./tool-tiles.js";
 import type { ToolState } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
-import { openLinkedHive, wireAddress } from "./choose-hive-address.js";
+import { wireAddress } from "./choose-hive-address.js";
+import { openLinkedHive } from "./choose-hive-linked.js";
 import { refreshJoined, renderJoined } from "./choose-hive-joined.js";
 import { loadHives, renderHives } from "./choose-hive-list.js";
 import {
@@ -36,6 +39,7 @@ import {
   renderSetup,
   showSavedChoice,
 } from "./choose-hive-setup.js";
+import { wireSavedHiveTool } from "./choose-hive-saved-tool.js";
 import { renderLimits, watchDefaults } from "./choose-hive-limits.js";
 import type { RelayLimits } from "./limits.js";
 import type { ModelEffort } from "./default-model.js";
@@ -61,9 +65,10 @@ export {
   startWaitsForHttp,
   textLine,
 } from "./choose-hive-address.js";
+export { clearLinkedHive, renderLinkedHive } from "./choose-hive-linked.js";
 export { joinedHives, refreshJoined } from "./choose-hive-joined.js";
 export { renderLimits } from "./choose-hive-limits.js";
-export { isListed, join, renderChosen } from "./choose-hive-list.js";
+export { accessHub, isListed, join, openHiveList, renderChosen } from "./choose-hive-list.js";
 export {
   checkRules,
   dropAnswer,
@@ -73,7 +78,7 @@ export {
   saveChoice,
   showSavedChoice,
 } from "./choose-hive-setup.js";
-export { renderModelKept, renderRelay, renderSidebar } from "./choose-hive-start.js";
+export { renderModelKept, renderRelay, renderSidebar, start } from "./choose-hive-start.js";
 
 export interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
@@ -182,6 +187,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadHives();
   });
   wireAddress();
+  wireSavedHiveTool();
   byId("btn-consent").addEventListener("click", () => {
     window.location.href = "consent.html";
   });
@@ -235,6 +241,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const defaults = JSON.stringify(page.state?.default_model);
     const relays = JSON.stringify(ableRelays());
     page.state = next;
+    if (!byId("linked-setup").hidden) renderSetup();
     // Before the card goes, so that Start can take the focus Cancel had.
     if (wasStarting !== Boolean(page.state.starting) || relays !== JSON.stringify(ableRelays()))
       renderSetup();
@@ -254,9 +261,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   );
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
   // Neither list waits for the other.
-  void refreshJoined().then(render);
+  const joined = refreshJoined().then(render);
   await loadHives();
   // A link that opened Forager at a hive names it here, once the hub's list
   // is there to say whether the hive is on it.
-  openLinkedHive();
+  await joined;
+  void openLinkedHive();
 });

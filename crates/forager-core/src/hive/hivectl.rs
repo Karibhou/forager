@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 pub mod auth;
 pub mod download;
+mod saved_tool;
 
 /// Real hivectl implementation.
 pub struct HivectlClient {
@@ -572,6 +573,25 @@ impl HivectlClient {
         self.run_raw_within(limit, args).map(|_| ())
     }
 
+    /// hivectl refuses a backend it has not checked on this machine, which
+    /// joining a hive does not do, so ask for that check first, before a
+    /// backend is handed to hivectl. It looks for the tool's program on this
+    /// computer, also for a tool that runs only in the relay's container. That
+    /// program can have another name than the backend, so hivectl's words name
+    /// it. Any other failure is not reported here: the command that follows
+    /// says why it refuses, and an older hivectl may not have the command.
+    /// Answers the program it did not find, when it did not.
+    fn missing_backend_program(&self, backend: &str) -> Option<String> {
+        let Err(HiveError::HivectlFailed { stderr, .. }) =
+            self.run_checked(&["backends", "check", backend, "-o", "json"])
+        else {
+            return None;
+        };
+        stderr
+            .split_once(" not found on PATH")
+            .map(|(before, _)| before.split_whitespace().last().unwrap_or(backend).to_string())
+    }
+
     /// [`Self::run_checked_within`] with `env` and `secrets` added to
     /// hivectl's environment.
     fn run_checked_with_env(
@@ -1112,22 +1132,12 @@ impl Hive for HivectlClient {
         // hivectl refuses a relay without a backend and, for now, one without
         // a model, also for a tool that is given none.
         // It also refuses one whose backend it has not checked on this
-        // machine, which joining a hive does not do, so ask for that check
-        // first. It looks for the tool's program on this computer, also for a
-        // tool that runs only in the relay's container. That program can have
-        // another name than the backend, so hivectl's words name it. Any other
-        // failure is not reported here: the add then says why it refuses, and
-        // an older hivectl may not have the command.
+        // machine, so ask for that check first.
         let backend = crate::tools::backend_of(tool);
-        if let Err(HiveError::HivectlFailed { stderr, .. }) =
-            self.run_checked(&["backends", "check", backend, "-o", "json"])
-        {
-            if let Some((before, _)) = stderr.split_once(" not found on PATH") {
-                let program = before.split_whitespace().last().unwrap_or(backend);
-                return Err(HiveError::Other(format!(
-                    "hivectl adds a relay only for an AI tool that is installed on this computer, and it did not find {program}. Install it, then add the relay again"
-                )));
-            }
+        if let Some(program) = self.missing_backend_program(backend) {
+            return Err(HiveError::Other(format!(
+                "hivectl adds a relay only for an AI tool that is installed on this computer, and it did not find {program}. Install it, then add the relay again"
+            )));
         }
         // The registration environment names Forager here too.
         let mut add = vec!["hives", "add", hive, "--relay", name, "--backend", backend];
@@ -1148,7 +1158,16 @@ impl Hive for HivectlClient {
         }
     }
 
-    fn hive_edit_relay(&self, name: &str, tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {
+    fn hive_set_ai_tool(&self, name: &str, tool: Option<&str>) -> Result<(), HiveError> {
+        self.set_profile_tool(name, tool)
+    }
+
+    fn hive_edit_relay(
+        &self,
+        name: &str,
+        tool: &str,
+        model: RelayModel<'_>,
+    ) -> Result<(), HiveError> {
         let effort = crate::tools::effort_for(tool, model.effort);
         let edit =
             ["hives", "relay", "edit", name, "--model", model.model, "--effort", effort, "-o", "json"];
@@ -1236,6 +1255,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
     // cannot make must be refused, not faked.
     capabilities.hivectl_relay_pause = has("relay.pause");
     capabilities.hivectl_relay_copies = has("relay.copies");
+    capabilities.hivectl_set_ai_tool = has("hives.set_ai_tool");
     capabilities.hivectl_relay_intake = has("relay.intake");
     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
@@ -1858,6 +1878,74 @@ mod tests {
         );
         assert!(reply_payload(r#"{"success":false,"error":"nope"}"#, "hivectl test").is_err());
         assert!(reply_payload("hives help text, no json", "hivectl test").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn changing_the_saved_tool_requires_support_and_a_stopped_relay() {
+        for (case, features, state, succeeds) in [
+            ("old", "[]", "stopped", false),
+            ("running", r#"["hives.set_ai_tool"]"#, "running", false),
+            ("stopped", r#"["hives.set_ai_tool"]"#, "stopped", true),
+        ] {
+            let path = fake_hivectl(
+                case,
+                &format!(
+                    r#"
+case "$1 $2" in
+  "version -o") echo '{{"hivectl_version":"6.300.0"}}' ;;
+  "capabilities -o") echo '{{"schema":"hive.capabilities/v1","features":{features}}}' ;;
+  "relay status") echo '{{"state":"{state}"}}' ;;
+  "hives set")
+    [ "{succeeds}" = true ] || exit 99
+    case "$*" in
+      "hives set bees -o json --backend claude --model  --effort "|"hives set bees -o json --clear-ai-tool") ;;
+      *) exit 98 ;;
+    esac ;;
+  *) exit 97 ;;
+esac
+"#
+                ),
+            );
+            let client = client_for(path);
+            for tool in [Some("claude"), None] {
+                let result = client.hive_set_ai_tool("bees", tool);
+                match case {
+                    "old" => assert!(matches!(result, Err(HiveError::CapabilityMissing { .. }))),
+                    "running" => assert!(matches!(result, Err(HiveError::Other(_)))),
+                    _ => result.unwrap(),
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn changing_the_saved_tool_names_the_program_hivectl_did_not_find() {
+        // `hives set` refuses a backend that has not passed its check on this
+        // machine, so the check runs first and its refusal is put in words.
+        // The fake's `hives set` fails: reaching it means the check was not
+        // asked for, and the answer is not the translated refusal.
+        let path = fake_hivectl(
+            "saved-tool-missing",
+            r#"
+case "$1 $2" in
+  "version -o") echo '{"hivectl_version":"6.300.0"}' ;;
+  "capabilities -o") echo '{"schema":"hive.capabilities/v1","features":["hives.set_ai_tool"]}' ;;
+  "relay status") echo '{"state":"stopped"}' ;;
+  "backends check") echo 'hivectl: claude-code not found on PATH' >&2; exit 1 ;;
+  "hives set") exit 96 ;;
+  *) exit 97 ;;
+esac
+"#,
+        );
+        let client = client_for(path);
+        let HiveError::Other(text) = client.hive_set_ai_tool("bees", Some("claude")).unwrap_err()
+        else {
+            panic!("the refusal is not translated");
+        };
+        assert!(text.contains("claude-code"), "the program is named: {text}");
+        assert!(text.contains("Install it"), "the way out is said: {text}");
     }
 
     #[test]

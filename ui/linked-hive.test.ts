@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { carryingHive, linkedHive } from "./linked-hive.ts";
+import { carryingHive, linkedHive, linkedProfile } from "./linked-hive.ts";
 
 // The hive a link named travels in the address of the pages on the way to
 // the Hives page, and each of them passes it on.
@@ -37,4 +37,18 @@ test("the hive a link named stays in the next page's address", () => {
 test("a page that no link reached addresses as it did before", () => {
   assert.equal(carryingHive("choose-hive.html", null), "choose-hive.html");
   assert.equal(carryingHive("first-run.html", null), "first-run.html");
+});
+
+test("a link prefers the chosen profile among profiles sharing its address", () => {
+  const first = {
+    name: "first",
+    hub: "wss://hub.example/bees/contribute",
+    active: true,
+    disabled: false,
+  };
+  const second = { ...first, name: "second" };
+  const other = { ...first, name: "other", hub: "https://other.example" };
+  assert.equal(linkedProfile([other, first, second], BEES, "second"), second);
+  assert.equal(linkedProfile([other, first, second], BEES, "other"), first);
+  assert.equal(linkedProfile([other], BEES, "other"), undefined);
 });

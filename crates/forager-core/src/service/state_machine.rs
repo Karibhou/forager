@@ -1,5 +1,7 @@
 //! Service state machine - manages Forager state and handles commands.
 
+mod saved_hive_tool;
+
 use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
@@ -60,6 +62,7 @@ fn needs_the_hive(cmd: &ServiceCommand) -> bool {
         ServiceCommand::SetRole { .. }
             | ServiceCommand::SetModel { .. }
             | ServiceCommand::SetTool { hive: Some(_), .. }
+            | ServiceCommand::SetSavedHiveTool { .. }
             | ServiceCommand::SetLimits { hive: Some(_), .. }
             | ServiceCommand::AddRelay { .. }
             | ServiceCommand::EditRelay { .. }
@@ -1005,6 +1008,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::SetDefaultModel { model, effort } => {
                 self.handle_set_default_model(model, effort).await?;
+            }
+            ServiceCommand::SetSavedHiveTool { hive, tool } => {
+                self.handle_set_saved_hive_tool(hive, tool).await?;
             }
             ServiceCommand::SetTool { hive, tool } => {
                 self.handle_set_tool(hive, tool).await?;

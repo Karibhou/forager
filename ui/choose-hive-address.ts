@@ -5,7 +5,6 @@
 import { foundNotes, joinFailureText, latestOnly, openWorkText, STALE } from "./hive-choice.js";
 import type { FoundHive } from "./hive-choice.js";
 import { HTTP_REMEMBERED, httpWarning } from "./http-warning.js";
-import { linkedHive } from "./linked-hive.js";
 import { invoke } from "./tauri.js";
 import { byId, isListed, join, page, renderSetup, say } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
@@ -52,16 +51,25 @@ interface Wanted {
   // Say how the join goes; `failed` when it did not work.
   note(text: string, failed?: boolean): void;
   cancel(): void;
+  cancelLabel?: string;
   done(): void;
+  // Asked when the button that joins is pressed: what is still missing, said
+  // instead of joining, or null.
+  check?(): string | null | Promise<string | null>;
+  ready?(): void | Promise<void>;
 }
 
 // What comes before a join: the warning when it `asks`, Cancel, and the
 // button that joins.
 export function joinParts(wanted: Wanted): HTMLElement[] {
   const { name, address, asks, note } = wanted;
-  const warning = asks ? httpWarning(() => (go.disabled = !warning?.tick.checked)) : null;
-  const go = pushButton(wanted.label, "btn-primary", async () => {
-    go.disabled = true;
+  const setDisabled = (disabled: boolean) => {
+    go.disabled = disabled;
+    if (work) work.disabled = disabled;
+  };
+  const warning = asks ? httpWarning(() => setDisabled(!warning?.tick.checked)) : null;
+  const submit = async (pressed: HTMLButtonElement, ready?: Wanted["ready"]): Promise<void> => {
+    setDisabled(true);
     // The box that was ticked is what is saved.
     if (warning) warning.tick.disabled = true;
     note(`Joining ${name}…`);
@@ -71,21 +79,35 @@ export function joinParts(wanted: Wanted): HTMLElement[] {
         failed = `Could not save that you accept this connection: ${err}`;
       });
     if (failed === null) {
-      const error = await join(address, address, name);
+      const error = await join(address, address, name, ready);
       if (error !== null) failed = joinFailureText(name, error);
     }
     if (failed === null) return wanted.done();
     say("");
     note(failed, true);
-    go.disabled = false;
+    setDisabled(false);
     if (warning) warning.tick.disabled = false;
-    go.focus();
+    pressed.focus();
+  };
+  const go = pushButton(wanted.label, "btn-primary", () => {
+    void (async () => {
+      const missing = (await wanted.check?.()) ?? null;
+      if (missing !== null) return note(missing, true);
+      await submit(go, wanted.ready);
+    })();
   });
-  go.disabled = asks;
+  const work = wanted.ready
+    ? pushButton(`Work for ${name}`, "", () => {
+        if (work) void submit(work);
+      })
+    : null;
+  setDisabled(asks);
   const foot = document.createElement("div");
   foot.className = "card-foot";
   const remembered = textLine(asks ? HTTP_REMEMBERED : "", "hint");
-  foot.append(remembered, pushButton("Cancel", "", wanted.cancel), go);
+  foot.append(remembered, pushButton(wanted.cancelLabel ?? "Cancel", "", wanted.cancel));
+  if (work) foot.append(work);
+  foot.append(go);
   return warning ? [warning.box, foot] : [foot];
 }
 
@@ -147,35 +169,14 @@ export function wireAddress(): void {
       note(HINT);
       showFound(found);
     } catch (err) {
-      note(fromLink ? `The link did not lead to a hive: ${err}` : `${err}`, true);
-      // The box is below the list of hives, where nobody the link brought
-      // looks. A hive that is found takes the focus, which scrolls to it.
-      if (fromLink) byId("address-note").scrollIntoView({ block: "center" });
+      note(`${err}`, true);
     }
   });
   // What was found is not at the address being typed.
   box.addEventListener("input", () => {
     clear();
     note(HINT);
-    // What is asked from here on is the contributor's own typing, not a link.
-    fromLink = false;
   });
-}
-
-// Whether the hive being asked is one a link named, so that a link whose
-// hive is not valid, or that does not answer, says it was the link's.
-let fromLink = false;
-
-// Open the hive a link named (`?hive=…` in the page's address) as if its
-// address was typed: asked, and shown with the button that joins it. The
-// link only points — joining stays the contributor's own act — and a hive
-// that is not valid, or that does not answer, gets the message above.
-export function openLinkedHive(): void {
-  const hive = linkedHive(window.location.search);
-  if (hive === null) return;
-  fromLink = true;
-  byId<HTMLInputElement>("hive-address").value = hive;
-  byId<HTMLFormElement>("address-form").requestSubmit();
 }
 
 // What a chosen hive that is not on the hub said about itself, asked once for

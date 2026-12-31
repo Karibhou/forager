@@ -63,6 +63,8 @@ pub const COMMANDS: &[&str] = &[
     "set_default_model",
     "tool_models",
     "set_tool",
+    "can_set_saved_hive_tool",
+    "set_saved_hive_tool",
     "set_limits",
     "computer",
     "set_task_limit",
@@ -77,6 +79,7 @@ pub const COMMANDS: &[&str] = &[
     "default_hub",
     "list_hub_hives",
     "find_hive",
+    "linked_hive_setup",
     "accept_http",
     "describe_hives",
     "open_hive_list",
@@ -278,6 +281,16 @@ pub async fn run(
         "tool_models" => Ok(json!(forager_core::tools::models_for(
             &a.get::<String>("tool")?
         ))),
+        "can_set_saved_hive_tool" => {
+            with_hivectl(|client| client.capabilities().map(|can| can.hivectl_set_ai_tool)).await
+        }
+        "set_saved_hive_tool" => {
+            service(Command::SetSavedHiveTool {
+                hive: a.get("hive")?,
+                tool: a.opt("tool")?,
+            })
+            .await
+        }
         "set_tool" => {
             service(Command::SetTool {
                 hive: a.opt("hive")?,
@@ -381,6 +394,9 @@ pub async fn run(
             })
             .await
         }
+        "linked_hive_setup" => join::linked_hive_setup(&a.get::<String>("hive")?)
+            .map(|setup| json!(setup))
+            .map_err(|error| error.to_string()),
         "find_hive" => {
             let address: String = a.get("address")?;
             let accepted = get_service_state().await?.http_accepted;

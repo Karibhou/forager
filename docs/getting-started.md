@@ -150,12 +150,31 @@ and whether it is online.
   hive gives work to an AI agent on your computer like any other, so join it
   only if you know who runs it. `localhost` does not work, because the agent
   runs in a container: use your computer's name or network address.
-- A link on a web page can open Forager at a hive, once Forager is
-  installed: the hive the link names is asked and shown here, as if its
-  address was typed. The first time, the setup checks and the consent
-  statement come first, and the hive is still named after them. A link only
-  points at a hive — joining it stays yours to do, and a link whose hive is
-  not valid, or that does not answer, gets a message here.
+- A link on a web page can open Forager at a hive. That hive appears first
+  under **Before you start**, marked **Opened from its page**. Use **Back to**
+  to return to the hive you had chosen. Forager keeps your previous choice
+  until you press **Start**, **Join** or **Work for**. For a hive you have
+  joined, the card has its AI tool, model, effort, limits and role, ready to
+  change; a limit left on **Default** follows the defaults in Preferences,
+  also when they change. What you change there is kept on this page only:
+  **Start** saves it for that hive and starts with it, and says first when
+  something is missing, such as a model. The card asks the hive whether it
+  accepts the tool, model and effort it shows, and says the answer under the
+  choices, as the chosen hive's card does below; a typed model name is one
+  question, asked after the typing. When the hive does not accept
+  them, or hivectl has another AI tool saved for the hive, **Start** says why
+  and nothing changes: not the chosen hive, not what is saved. Choosing the
+  saved tool on the card is then the way on. If the hive could not be asked,
+  **Try again** beside that message asks it again, as on the chosen hive's
+  card, so the card goes on once the hive answers. **Back to** and leaving
+  the page keep everything as it was.
+  When the linked hive is already the chosen one, its own card is marked
+  **Opened from its page** instead. If the hive asks for access, request it
+  before joining. When a relay is working for another hive, it keeps working
+  there: the card names that hive and says to stop contributing first, with
+  **Go to Status**.
+  The first time, setup and consent come first. If the link's address is
+  invalid or the hive does not answer, the Hives page shows the error.
 - An address that starts with `http://` is not encrypted: others on the way
   can read or change your sign-in for the hive, the tasks it sends and any
   temporary GitHub key for them.
@@ -180,7 +199,19 @@ After you join, the **Before you start** section asks for these choices:
   choices says so, with the link **Enter it in Preferences**. **Start** does
   not start a relay before that. Preferences has these boxes for the default
   tool, and under **Contributing** for this hive's own tool.
-  You cannot change the tool while a relay runs.
+  While the hive's own relay runs, you cannot change its tool. With a
+  saved tool and a recent hivectl, a relay you added beside it does not
+  stop you changing the saved tool; without a saved tool, stop those
+  relays before you change the tool itself.
+  A tool stored in the hive's hivectl profile is marked **Saved for this hive**.
+  When you choose another, the page says that the saved one keeps its relay
+  from running the new one yet. With a recent hivectl, use **Use … instead**,
+  or **Remove …**, which names the saved tool, to follow the default in
+  Preferences even when it changes later. Confirm once. Neither action starts the relay.
+  The old tool's saved model and effort are cleared. If the new tool needs
+  a model, choose one before starting. You can also add a separate relay for
+  another tool. Older hivectl versions offer the saved tool or a separate
+  relay. Stop the hive's own relay before changing its saved tool.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`. For

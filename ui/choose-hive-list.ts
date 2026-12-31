@@ -21,6 +21,7 @@ import { channel, invoke } from "./tauri.js";
 import {
   byId,
   checkRules,
+  clearLinkedHive,
   joinedHives,
   loadOffer,
   page,
@@ -206,13 +207,19 @@ function showDescription(index: number): void {
 // Join a hive and make it the chosen one. Answers the error it failed with,
 // or null; `joinFailureText` puts that error in words, and its code — kept
 // beside the words — tells a waiting hive from a refused one.
-export async function join(hub: string, address: string, hive: string): Promise<unknown> {
+export async function join(
+  hub: string,
+  address: string,
+  hive: string,
+  ready?: () => void | Promise<void>,
+): Promise<unknown> {
   showNewsAfter("hub-form");
   byId("rules").hidden = false;
   say(`Joining ${hive}…`);
   try {
     const answer = await invoke<ForagerState>("join_hive", { hub, address, hive });
     page.state = answer;
+    clearLinkedHive();
     renderSidebar();
     // What was asked of the last hive goes, and the chosen hive is asked for
     // its offer of models.
@@ -231,7 +238,11 @@ export async function join(hub: string, address: string, hive: string): Promise<
       window.location.href = "consent.html";
     } else {
       // The model and effort already chosen are checked against the new hive.
-      void checkRules();
+      const checked = checkRules();
+      if (ready) {
+        await checked;
+        await ready();
+      }
       // The next step is above the list of hives: bring it onto the screen.
       byId("setup").scrollIntoView();
     }
@@ -241,7 +252,7 @@ export async function join(hub: string, address: string, hive: string): Promise<
   }
 }
 
-async function openHiveList(hub: string): Promise<void> {
+export async function openHiveList(hub: string): Promise<void> {
   showNewsAfter("hub-form");
   try {
     await invoke("open_hive_list", { hub });
@@ -249,4 +260,13 @@ async function openHiveList(hub: string): Promise<void> {
   } catch (err) {
     say(`Could not open the hub's hive list: ${err}`);
   }
+}
+
+export function accessHub(address: string): string | null {
+  const hub = byId<HTMLInputElement>("hub-url").value;
+  return hubHives.some(
+    (entry) => entry.needs_access && hubOrigin(joinAddress(entry, hub)) === hubOrigin(address),
+  )
+    ? hub
+    : null;
 }

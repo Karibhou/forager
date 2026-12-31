@@ -74,6 +74,10 @@ pub enum ServiceCommand {
         model: String,
         effort: String,
     },
+    SetSavedHiveTool {
+        hive: String,
+        tool: Option<String>,
+    },
     SetTool {
         hive: Option<String>,
         tool: String,
@@ -188,6 +192,7 @@ impl ServiceCommand {
             Self::SetRole { .. } => "SetRole",
             Self::SetModel { .. } => "SetModel",
             Self::SetDefaultModel { .. } => "SetDefaultModel",
+            Self::SetSavedHiveTool { .. } => "SetSavedHiveTool",
             Self::SetTool { .. } => "SetTool",
             Self::SetLimits { .. } => "SetLimits",
             Self::SetTaskLimit { .. } => "SetTaskLimit",
@@ -321,6 +326,9 @@ impl From<Command> for ServiceCommand {
             }
             Command::SetDefaultModel { model, effort } => {
                 ServiceCommand::SetDefaultModel { model, effort }
+            }
+            Command::SetSavedHiveTool { hive, tool } => {
+                ServiceCommand::SetSavedHiveTool { hive, tool }
             }
             Command::SetTool { hive, tool } => ServiceCommand::SetTool { hive, tool },
             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },

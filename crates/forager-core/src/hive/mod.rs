@@ -440,6 +440,14 @@ pub trait Hive: Send + Sync {
         })
     }
 
+    /// Change or clear the AI tool saved on the hive's own profile.
+    fn hive_set_ai_tool(&self, _name: &str, _tool: Option<&str>) -> Result<(), HiveError> {
+        Err(HiveError::CapabilityMissing {
+            capability: "hives.set_ai_tool".to_string(),
+            fallback: "choose the saved tool or add a relay for another tool".to_string(),
+        })
+    }
+
     /// Change the model and effort saved for the named relay `name`, which runs
     /// `tool`. A relay that runs keeps its own until its next start.
     fn hive_edit_relay(&self, name: &str, tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {

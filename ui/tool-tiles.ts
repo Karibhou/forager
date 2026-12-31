@@ -32,6 +32,8 @@ export interface TileChoice {
   defaultTool?: string;
   /// Whether the choice cannot be changed now.
   locked: boolean;
+  /// Tools saved on the hive profile in hivectl.
+  saved?: string[];
 }
 
 /// The tools in the order of the tiles: the default first, then the others by
@@ -103,10 +105,18 @@ export function showToolTiles(group: HTMLElement, choice: TileChoice): void {
     tile.tabIndex = on ? 0 : -1;
     tile.disabled = choice.locked;
     const tool = value === "" ? choice.defaultTool! : value;
-    tile.querySelector(".tool-tile-line")!.textContent =
-      value === "" ? "Your default" : (TILES[tool]?.line ?? "");
+    const line = tile.querySelector(".tool-tile-line")!;
+    const saved = choice.saved?.includes(tool) ?? false;
+    line.classList.toggle("tool-tile-saved", saved);
+    const text = saved
+      ? "Saved for this hive"
+      : value === ""
+        ? "Your default"
+        : (TILES[tool]?.line ?? "");
+    if (line.textContent !== text) line.textContent = text;
   }
-  group.toggleAttribute("aria-disabled", choice.locked);
+  if (choice.locked) group.setAttribute("aria-disabled", "true");
+  else group.removeAttribute("aria-disabled");
 }
 
 /// Call `pick` with the tool of a tile when it is pressed, or reached with the

@@ -34,11 +34,14 @@ const open = async (
   more: object = {},
   own_tools?: string[],
   docs = "agy",
+  canEdit = false,
 ) => {
   await page.addInitScript(
-    ({ state, own_tools, models, docs }) => {
+    ({ state, own_tools, models, docs, canEdit }) => {
+      const changes: object[] = [];
       const answers: Record<string, unknown> = {
         get_state: state,
+        can_set_saved_hive_tool: canEdit,
         default_hub: "https://hub.example",
         list_hub_hives: [],
         joined_hives: [
@@ -64,9 +67,24 @@ const open = async (
         computer: { memory_gb: 32, free_memory_gb: 24, cpus: 8 },
       };
       Object.assign(window, {
+        savedToolChanges: changes,
         __TAURI__: {
           core: {
-            async invoke(command: string) {
+            async invoke(command: string, args: { hive: string; tool: string | null }) {
+              if (command === "set_saved_hive_tool") {
+                changes.push(args);
+                const row = (answers.joined_hives as { own_tools?: string[] }[])[0];
+                row.own_tools = args.tool === null ? [] : [args.tool];
+                const next = {
+                  ...state,
+                  tool: args.tool ?? "claude",
+                  hive_tool: args.tool ?? undefined,
+                  hive_model: { model: "", effort: "" },
+                  relay_model: null,
+                };
+                answers.get_state = next;
+                return next;
+              }
               if (command in answers) return answers[command];
               throw new Error(`The test has no answer for ${command}`);
             },
@@ -75,7 +93,7 @@ const open = async (
         },
       });
     },
-    { state: { ...state, ...more }, own_tools, models: [model, claude], docs },
+    { state: { ...state, ...more }, own_tools, canEdit, models: [model, claude], docs },
   );
   await page.goto(url);
 };
@@ -94,6 +112,52 @@ test("another tool saved in hivectl is said before Start, with the ways on", asy
   await expect(start(page)).toBeDisabled();
   await expect(page.locator("#rules")).toHaveText("");
   await expect(onward(page)).toHaveText("Add an agy relay");
+  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+});
+
+test("a supported hivectl changes the saved tool after one confirmation", async ({ page }) => {
+  await open(page, "/choose-hive", {}, ["omp"], "claude", true);
+  await expect(page.getByRole("radio", { name: /Oh My Pi.*Saved for this hive/ })).toBeVisible();
+  // The buttons are the ways on, as in the approved picture 4 of #889.
+  await expect(why(page)).toHaveText(
+    "Oh My Pi is saved for this hive, so its relay cannot run agy yet.",
+  );
+  await expect(page.getByRole("button", { name: "Remove Oh My Pi", exact: true })).toBeVisible();
+  const change = page.getByRole("button", { name: "Use Antigravity instead" });
+  await expect(onward(page)).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Use Antigravity for bees?" });
+  await change.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(await page.evaluate(() => Reflect.get(window, "savedToolChanges"))).toEqual([]);
+  await change.click();
+  await dialog.getByRole("button", { name: "Use instead" }).click();
+  await expect(page.getByRole("radio", { name: /Antigravity.*Saved for this hive/ })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "savedToolChanges"))).toEqual([
+    { hive: "bees", tool: "agy" },
+  ]);
+  await expect(page.locator("#model")).toHaveValue("");
+});
+
+test("the saved tool can be removed while it is selected", async ({ page }) => {
+  await open(page, "/choose-hive", {}, ["agy"], "claude", true);
+  await expect(page.getByRole("radio", { name: /Antigravity.*Saved for this hive/ })).toBeVisible();
+  await page.getByRole("button", { name: "Remove Antigravity", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Remove Antigravity from bees?" })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(page.getByText("bees now follows your default AI tool.")).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "savedToolChanges"))).toEqual([
+    { hive: "bees", tool: null },
+  ]);
+});
+
+test("the hive's running relay locks the saved tool controls", async ({ page }) => {
+  await open(page, "/choose-hive", { relay: { status: "running" } }, ["agy"], "claude", true);
+  await expect(
+    page.getByRole("button", { name: "Remove Antigravity", exact: true }),
+  ).toBeDisabled();
+  await expect(page.locator("#saved-hive-tool-note")).toContainText("Stop the hive's own relay");
 });
 
 test("the button fills in Add a relay, once", async ({ page }) => {

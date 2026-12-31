@@ -146,13 +146,19 @@
         </div>
       </div>
 
+      <section id="linked-setup" aria-labelledby="linked-heading" hidden>
+        <h2 class="section-title" id="linked-heading">Before you start</h2>
+        <div id="linked-card"></div>
+        <p id="linked-note" class="hint card-hint" aria-live="polite"></p>
+      </section>
       <section id="setup" aria-labelledby="setup-heading" hidden>
         <h2 class="section-title" id="setup-heading">Before you start</h2>
         <div class="card">
           <div class="card-header">
             <!-- Not a heading: the list below has the hive's heading. -->
             <p class="card-title" id="chosen-name"></p>
-            <span class="chip chip-success">Chosen</span>
+            <span class="chip chip-success" id="chosen-badge">Chosen</span>
+            <span id="linked-back"></span>
             <span id="chosen-chips"></span>
             <p class="card-meta" id="chosen-work"></p>
           </div>
@@ -260,6 +266,14 @@
               >
                 Try again
               </button>
+              <div id="saved-hive-tool-actions" class="saved-tool-actions" hidden>
+                <button type="button" class="btn btn-primary" id="replace-saved-hive-tool">
+                  Use this tool instead
+                </button>
+                <button type="button" class="btn" id="remove-saved-hive-tool">
+                  Remove the saved tool
+                </button>
+              </div>
               <button
                 class="btn"
                 id="btn-add-relay"
@@ -268,6 +282,8 @@
                 hidden
               ></button>
             </div>
+            <p id="saved-hive-tool" class="card-text" hidden></p>
+            <p id="saved-hive-tool-note" class="card-text" aria-live="polite"></p>
             <p id="rules" class="hint card-hint"></p>
             <p id="tool-note" class="hint card-hint" aria-live="polite"></p>
             <div id="tool-sign-in" class="tool-note card-hint" hidden></div>
@@ -349,6 +365,24 @@
         </p>
         <div id="found"></div>
       </section>
+      <dialog
+        class="card saved-tool-dialog"
+        id="saved-tool-dialog"
+        aria-labelledby="saved-tool-question"
+        aria-describedby="saved-tool-detail"
+      >
+        <h2 class="card-title" id="saved-tool-question"></h2>
+        <p class="card-text" id="saved-tool-detail"></p>
+        <form method="dialog" class="field-row">
+          <button class="btn" type="submit" value="cancel" autofocus>Cancel</button>
+          <button
+            class="btn btn-primary"
+            type="submit"
+            value="confirm"
+            id="saved-tool-confirm"
+          ></button>
+        </form>
+      </dialog>
     </main>
     <script type="module" src="./choose-hive.js"></script>
     <script type="module" src="./wear-skin.js"></script>

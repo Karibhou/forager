@@ -208,6 +208,7 @@ impl Default for FakeState {
                 hivectl_relay_control: true,
                 hivectl_relay_pause: true,
                 hivectl_relay_copies: true,
+                hivectl_set_ai_tool: false,
                 hivectl_relay_intake: false,
                 hivectl_json_output: true,
                 hivectl_relays_in_list: true,
@@ -952,6 +953,27 @@ impl Hive for FakeHiveClient {
         let delay = self.inner.lock().unwrap().delays.get("free_memory_gb").copied();
         std::thread::sleep(delay.unwrap_or_default());
         self.inner.lock().unwrap().free_memory_gb
+    }
+
+    /// Save `tool` on the hive's own profile, as `hivectl hives set` does, or
+    /// with none clear it. Refused, as by an older hivectl, without
+    /// `hivectl_set_ai_tool`.
+    fn hive_set_ai_tool(&self, name: &str, tool: Option<&str>) -> Result<(), HiveError> {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("hive_set_ai_tool") {
+            return Err(err.clone());
+        }
+        if !state.capabilities.hivectl_set_ai_tool {
+            return Err(HiveError::CapabilityMissing {
+                capability: "hives.set_ai_tool".to_string(),
+                fallback: "choose the saved tool or add a relay for another tool".to_string(),
+            });
+        }
+        let Some(joined) = state.joined.iter_mut().find(|j| j.name == name) else {
+            return Err(HiveError::Other(format!("no hive named {name} is saved")));
+        };
+        joined.own_tools = tool.map(|tool| vec![tool.to_string()]).unwrap_or_default();
+        Ok(())
     }
 
     fn hive_edit_relay(&self, name: &str, _tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {

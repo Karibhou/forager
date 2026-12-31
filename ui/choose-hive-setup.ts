@@ -15,6 +15,12 @@ import {
   cleanRole,
 } from "./hive-choice.js";
 import type { ModelOffer, ToolRelay } from "./hive-choice.js";
+import {
+  renderSavedHiveTool,
+  savedToolChangeable,
+  savedToolDraft,
+  savingHiveTool,
+} from "./choose-hive-saved-tool.js";
 import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
 import { knownNames } from "./relay-copies.js";
 import { keepPrefill, suggestedName } from "./relay-prefill.js";
@@ -29,6 +35,7 @@ import {
   page,
   renderChosen,
   renderChosenAddress,
+  renderLinkedHive,
   renderLimits,
   renderModelKept,
   renderRelay,
@@ -153,7 +160,9 @@ function renderTryAgain(): void {
 
 // The added relays of the chosen hive that run the chosen AI tool.
 export function ableRelays(): ToolRelay[] {
-  return page.state ? relaysWith(page.state, joinedHives(), toolOf(page.state)) : [];
+  return page.state
+    ? relaysWith(page.state, joinedHives(), savedToolDraft() ?? toolOf(page.state))
+    : [];
 }
 
 // Go to Your relays. Without a relay there for the chosen AI tool, its Add a
@@ -162,9 +171,10 @@ export function goToRelays(): void {
   const hive = page.state?.hive?.hive_name;
   if (hive === undefined) return;
   if (ableRelays().length === 0) {
-    const tool = toolOf(page.state);
+    const draft = savedToolDraft();
+    const tool = draft ?? toolOf(page.state);
     const defaults = nameMissing() ? NONE : (page.state?.default_model ?? NONE);
-    const starts = startsWith(tool, shownChoice(), defaults);
+    const starts = startsWith(tool, draft ? NONE : shownChoice(), draft ? NONE : defaults);
     const typed = byId<HTMLSelectElement>("model").value === ANOTHER_MODEL;
     // A default the hive refuses is not carried over.
     const model = refusedDefault() === null ? starts.model : "";
@@ -175,7 +185,7 @@ export function goToRelays(): void {
       tool,
       model,
       effort: starts.effort,
-      typed,
+      typed: !draft && typed,
     });
   }
   window.location.href = "relays.html";
@@ -184,8 +194,8 @@ export function goToRelays(): void {
 export function renderSetup(): void {
   const section = byId("setup");
   const hive = page.state?.hive?.hive_name ?? null;
-  section.hidden = hive === null;
-  if (hive === null) return;
+  section.hidden = renderLinkedHive() || hive === null;
+  if (hive === null || section.hidden) return;
   renderChosen(hive);
   renderChosenAddress();
 
@@ -207,13 +217,16 @@ export function renderSetup(): void {
   const withPatterns = offer !== null && offer.models.length === 0;
   const saved = joinedHives().find(({ name }) => name === hive);
   const able = ableRelays();
-  const another = consent === "Ok" ? savedToolText(saved, toolOf(page.state), able) : null;
+  renderSavedHiveTool(saved?.own_tools ?? []);
+  const picked = savedToolDraft() ?? toolOf(page.state);
+  const another =
+    consent === "Ok" ? savedToolText(saved, picked, able, savedToolChangeable()) : null;
   // What the hive accepts is of no use for a tool that cannot run here.
   byId("rules").textContent =
     shown && another === null ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
 
   // While a start is on its way, Start is unavailable and needs no reason.
-  const busy = page.starting || Boolean(page.state?.starting);
+  const busy = page.starting || Boolean(page.state?.starting) || savingHiveTool();
   const blocked = startBlockedReason(
     hive,
     consent,
@@ -226,13 +239,13 @@ export function renderSetup(): void {
   const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;
   const why = busy ? "" : (another ?? refused ?? waits);
   byId("start-why").textContent = why ?? "";
-  byId<HTMLButtonElement>("btn-start").disabled = why !== null;
+  byId<HTMLButtonElement>("btn-start").disabled = busy || why !== null;
   const onward = byId("btn-add-relay");
   onward.hidden = busy || another === null;
   // Written only when it changes: a press on the button can redraw this, as it
   // does after typing a model name, and new text under the pointer loses the
   // click in WebKit.
-  const action = savedToolAction(toolOf(page.state), able);
+  const action = savedToolAction(picked, able);
   if (onward.textContent !== action) onward.textContent = action;
   renderModelKept();
   renderTryAgain();
@@ -277,7 +290,7 @@ async function keepChoice(): Promise<void> {
   const { choice, rulesRequest } = page;
   // Compared with what is saved once an earlier save is made.
   await page.choiceSaved;
-  if (!choice || rulesRequest !== page.rulesRequest) return;
+  if (!choice || rulesRequest !== page.rulesRequest || savingHiveTool()) return;
   if (!page.state?.default_model || !page.rules?.can_start) return;
   const saved = savedChoice();
   if (choice.model === saved.model && choice.effort === saved.effort) return;
@@ -377,8 +390,9 @@ export function checkAgain(): void {
   void checkRules();
 }
 
-// What was picked and answered for the other tool goes.
-export function newTool(): void {
+// What was picked and answered for the other tool goes. Done when the hive
+// has answered about what is chosen now.
+export function newTool(): Promise<void> {
   page.rulesRequest++;
   page.rules = null;
   page.accepts = null;
@@ -391,5 +405,5 @@ export function newTool(): void {
   void loadOffer();
   showSavedChoice();
   renderRelay();
-  void checkRules();
+  return checkRules();
 }
