@@ -208,6 +208,7 @@ impl Default for FakeState {
                 hivectl_relay_control: true,
                 hivectl_relay_pause: true,
                 hivectl_relay_copies: true,
+                hivectl_set_ai_tool: false,
                 hivectl_relay_intake: false,
                 hivectl_json_output: true,
                 hivectl_relays_in_list: true,

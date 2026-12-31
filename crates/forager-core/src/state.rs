@@ -430,6 +430,9 @@ pub struct Capabilities {
     /// (`relay.copies`).
     #[serde(default)]
     pub hivectl_relay_copies: bool,
+    /// hivectl can change or clear a hive profile’s own AI tool.
+    #[serde(default)]
+    pub hivectl_set_ai_tool: bool,
     /// hivectl can have a relay take no work at all, repairs of its own pull
     /// requests included (`relay.intake`).
     #[serde(default)]

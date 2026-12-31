@@ -917,6 +917,22 @@ pub async fn set_tool(hive: Option<String>, tool: String) -> Result<ForagerState
     send_command(Command::SetTool { hive, tool }).await
 }
 
+#[tauri::command]
+pub async fn can_set_saved_hive_tool() -> Result<bool, String> {
+    with_hivectl(|client| {
+        crate::core::hive::Hive::capabilities(client).map(|can| can.hivectl_set_ai_tool)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_saved_hive_tool(
+    hive: String,
+    tool: Option<String>,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetSavedHiveTool { hive, tool }).await
+}
+
 /// Set the limits of the relays of `hive`, which must be the joined hive, from
 /// their next start; without a `hive`, of every hive without its own.
 #[tauri::command]
@@ -1051,6 +1067,12 @@ pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
         Ok(hives)
     })
     .await
+}
+
+/// Preview an already joined hive's settings without selecting it.
+#[tauri::command]
+pub fn linked_hive_setup(hive: String) -> Result<join::LinkedHiveSetup, String> {
+    join::linked_hive_setup(&hive).map_err(|error| error.to_string())
 }
 
 /// The hive that answers at `address`, for a hive that is not on a hub. It is

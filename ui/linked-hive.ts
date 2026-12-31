@@ -1,3 +1,6 @@
+import { hubOrigin } from "./hive-choice.ts";
+import type { JoinedHive } from "./hive-choice.ts";
+
 // The hive a link named, as the pages on the way to the Hives page pass it
 // on. A link that opens Forager at a hive lands on the Hives page with the
 // hive in the page's own address, `?hive=<its address>` — through Welcome
@@ -15,3 +18,12 @@ export const linkedHive = (search: string): string | null => {
 /// page the address names can pass it on too.
 export const carryingHive = (page: string, hive: string | null): string =>
   hive === null ? page : `${page}?hive=${encodeURIComponent(hive)}`;
+
+export function linkedProfile(
+  hives: JoinedHive[],
+  address: string,
+  chosen?: string,
+): JoinedHive | undefined {
+  const matches = hives.filter(({ hub }) => hub !== "" && hubOrigin(hub) === hubOrigin(address));
+  return matches.find(({ name }) => name === chosen) ?? matches[0];
+}

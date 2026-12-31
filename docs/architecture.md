@@ -268,6 +268,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
 | `SetDefaultModel` | Save the model and effort, for the default AI tool, of every hive without its own; an empty one is not chosen. |
+| `SetSavedHiveTool` | Change the AI `tool` saved by hivectl for the chosen `hive`, or clear it and follow Preferences when the tool is absent. Requires `hives.set_ai_tool` and a stopped own relay. Clears the profile's model and effort and applies on the next start. |
 | `SetTool` | Choose the AI tool of the joined hive, or the default without a `hive`; an empty tool has the hive follow the default. Refused with `TOOL_WHILE_RUNNING` while any relay runs, when that would change the joined hive's tool. |
 | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |

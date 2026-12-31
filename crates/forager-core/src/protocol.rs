@@ -198,6 +198,8 @@ pub enum Command {
     /// Save the model and effort, for the default AI tool, of every hive that
     /// has none of its own. An empty one is not chosen.
     SetDefaultModel { model: String, effort: String },
+    /// Change the tool in hivectl's profile, or clear it to follow Preferences.
+    SetSavedHiveTool { hive: String, tool: Option<String> },
     /// Choose the AI tool Forager lends to `hive`, one of
     /// [`crate::tools::TOOLS`], or an empty one for the default; without a
     /// `hive`, the default itself. `hive` must be the joined hive. Refused

@@ -345,6 +345,27 @@ pub struct FoundHive {
     pub description: Option<String>,
 }
 
+/// The next start's settings for a linked, joined hive, without choosing it.
+#[derive(serde::Serialize)]
+pub struct LinkedHiveSetup {
+    pub tool: String,
+    pub default_tool: String,
+    pub model: Option<crate::settings::SavedModel>,
+    pub limits: crate::settings::RelayLimits,
+    pub role: Option<String>,
+}
+
+pub fn linked_hive_setup(hive: &str) -> crate::error::Result<LinkedHiveSetup> {
+    let settings = crate::settings::load_settings()?;
+    Ok(LinkedHiveSetup {
+        tool: settings.tool_for(hive).to_string(),
+        default_tool: settings.tool().to_string(),
+        model: settings.model_for(hive),
+        limits: settings.limits_for(hive),
+        role: settings.relay_role(hive).map(str::to_string),
+    })
+}
+
 /// Ask what answers at `typed`, without a login and without registering.
 /// `accepted` has the hives whose unencrypted address was accepted, as
 /// [`crate::settings::Settings::http_accepted`].

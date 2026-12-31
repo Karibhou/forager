@@ -55,6 +55,7 @@ fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
         // Another server's address also removes the key saved for the last one.
         Command::SetToolAddress { .. } => KEY_REPLY_TIMEOUT,
+        Command::SetSavedHiveTool { .. } => RELAY_EDIT_REPLY_TIMEOUT,
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
         Command::Start { .. } | Command::ResumeLending => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,

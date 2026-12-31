@@ -31,6 +31,13 @@ const openHives = async (page: Page, answers: Record<string, unknown> = {}) => {
         default_hub: "https://hub.example",
         list_hub_hives: [],
         joined_hives: [],
+        linked_hive_setup: {
+          tool: "claude",
+          default_tool: "claude",
+          model: { model: "claude-opus-5-5", effort: "high" },
+          limits: { memory_gb: 4, cpus: 2 },
+          role: "reviewer",
+        },
         offered_models: { models: ["claude-opus-5-5"], all_answered: true },
         check_hive_rules: { can_start: true, why: null, accepted_models: [], min_effort: null },
         ...answers,
@@ -92,6 +99,8 @@ const calls = async (page: Page, ...commands: string[]) =>
     commands.includes(command),
   );
 
+const linkedSetup = (page: Page) => page.getByRole("region", { name: "Before you start" });
+
 const section = (page: Page) => page.getByRole("region", { name: "Join a hive by its address" });
 
 test("the hive a link named is asked and shown, and joining stays the contributor's act", async ({
@@ -99,15 +108,74 @@ test("the hive a link named is asked and shown, and joining stays the contributo
 }) => {
   await openHives(page, { find_hive: found });
 
-  await expect(section(page).getByRole("heading", { name: "garden", exact: true })).toBeFocused();
-  await expect(section(page).locator("code")).toHaveText(BEES);
-  await expect(section(page).getByRole("button", { name: "Join", exact: true })).toBeVisible();
-  // The address is there, as if it was typed.
-  await expect(section(page).getByLabel("Address")).toHaveValue(BEES);
+  await expect(linkedSetup(page).getByRole("heading")).toBeFocused();
+  await expect(linkedSetup(page)).toContainText("garden");
+  await expect(linkedSetup(page)).toContainText("Opened from its page");
+  await expect(linkedSetup(page).getByRole("button", { name: "Join", exact: true })).toBeVisible();
   // The link only points: the hive was asked, and nothing else was done.
   expect(await calls(page, "find_hive", "join_hive", "give_consent")).toEqual([
     ["find_hive", { address: BEES }],
   ]);
+});
+
+const previous = { hive_name: "previous", hub_url: "wss://previous.example/contribute" };
+
+test("a joined hive from a link is ready without replacing the saved selection", async ({
+  page,
+}) => {
+  await openHives(page, { get_state: state(previous), find_hive: { ...found, joined: true } });
+  await expect(linkedSetup(page).getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expect(linkedSetup(page).getByRole("radiogroup", { name: "AI tool" })).toBeVisible();
+  await expect(linkedSetup(page)).toContainText("claude-opus-5-5");
+  expect(await calls(page, "join_hive", "start_contributing", "accept_http")).toEqual([]);
+  await page.reload();
+  await expect(linkedSetup(page)).toContainText("garden");
+  await linkedSetup(page).getByRole("button", { name: "Back to previous" }).click();
+  await expect(linkedSetup(page).locator("#chosen-name")).toHaveText("previous");
+  expect(await calls(page, "join_hive", "start_contributing", "accept_http")).toEqual([]);
+});
+
+test("Start on the linked card chooses that profile before starting it", async ({ page }) => {
+  const linked = state({ hive_name: "garden", hub_url: found.address });
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    join_hive: linked,
+    set_relay_model: linked,
+    start_contributing: "The test stops after observing the start request.",
+  });
+  await linkedSetup(page).getByRole("button", { name: "Start", exact: true }).click();
+  await expect
+    .poll(() => calls(page, "join_hive", "start_contributing"))
+    .toEqual([
+      ["join_hive", { hub: found.address, address: found.address, hive: "garden" }],
+      ["start_contributing", {}],
+    ]);
+});
+
+test("a joined hive from a link cannot start while another hive is working", async ({ page }) => {
+  await openHives(page, {
+    get_state: { ...state(previous), relay: { status: "running" } },
+    find_hive: { ...found, joined: true },
+  });
+  await expect(linkedSetup(page)).toContainText("A relay is working for another hive.");
+  await expect(linkedSetup(page).getByRole("link", { name: "Go to Status" })).toBeVisible();
+  await expect(linkedSetup(page).getByRole("button", { name: "Start", exact: true })).toHaveCount(
+    0,
+  );
+  expect(await calls(page, "join_hive", "start_contributing")).toEqual([]);
+});
+
+test("a linked hive that requires access offers the request first", async ({ page }) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: found,
+    list_hub_hives: [{ name: "garden", hub_url: found.address, needs_access: true }],
+  });
+  await expect(
+    linkedSetup(page).getByRole("button", { name: "Request access in the browser" }),
+  ).toBeVisible();
+  await expect(linkedSetup(page).getByRole("button", { name: "Join", exact: true })).toHaveCount(0);
 });
 
 test("a link whose hive does not answer gets the page's message, and nothing else happens", async ({

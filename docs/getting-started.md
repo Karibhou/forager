@@ -150,12 +150,15 @@ and whether it is online.
   hive gives work to an AI agent on your computer like any other, so join it
   only if you know who runs it. `localhost` does not work, because the agent
   runs in a container: use your computer's name or network address.
-- A link on a web page can open Forager at a hive, once Forager is
-  installed: the hive the link names is asked and shown here, as if its
-  address was typed. The first time, the setup checks and the consent
-  statement come first, and the hive is still named after them. A link only
-  points at a hive — joining it stays yours to do, and a link whose hive is
-  not valid, or that does not answer, gets a message here.
+- A link on a web page can open Forager at a hive. That hive appears first
+  under **Before you start**, marked **Opened from its page**. Use **Back to**
+  to return to the hive you had chosen. Forager keeps your previous choice
+  until you press **Start**, **Join** or **Work for**. The linked card shows the saved
+  setup. To edit it before starting, choose **Work for**. If the hive asks for
+  access, request it before joining. When a relay is working for another hive,
+  it keeps working there and the card takes you to **Status**.
+  The first time, setup and consent come first. If the link's address is
+  invalid or the hive does not answer, the Hives page shows the error.
 - An address that starts with `http://` is not encrypted: others on the way
   can read or change your sign-in for the hive, the tasks it sends and any
   temporary GitHub key for them.
@@ -181,6 +184,14 @@ After you join, the **Before you start** section asks for these choices:
   not start a relay before that. Preferences has these boxes for the default
   tool, and under **Contributing** for this hive's own tool.
   You cannot change the tool while a relay runs.
+  A tool stored in the hive's hivectl profile is marked **Saved for this hive**.
+  With a recent hivectl, choose another tool and use **Use … instead**, or
+  choose **Remove the saved tool** to follow the default in Preferences even
+  when it changes later. Confirm once. Neither action starts the relay.
+  The old tool's saved model and effort are cleared. If the new tool needs
+  a model, choose one before starting. You can also add a separate relay for
+  another tool. Older hivectl versions offer the saved tool or a separate
+  relay. Stop the hive's own relay before changing its saved tool.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`. For

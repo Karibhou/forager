@@ -183,6 +183,7 @@ impl Shared {
                 | ServiceCommand::EditRelay { .. }
                 | ServiceCommand::RemoveRelay { .. }
                 | ServiceCommand::SetTool { .. }
+                | ServiceCommand::SetSavedHiveTool { .. }
         );
         needs_the_relay && self.startup.has_changed().is_ok()
     }

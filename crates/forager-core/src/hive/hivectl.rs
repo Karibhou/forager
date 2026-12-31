@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 pub mod auth;
 pub mod download;
+mod saved_tool;
 
 /// Real hivectl implementation.
 pub struct HivectlClient {
@@ -1148,7 +1149,16 @@ impl Hive for HivectlClient {
         }
     }
 
-    fn hive_edit_relay(&self, name: &str, tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {
+    fn hive_set_ai_tool(&self, name: &str, tool: Option<&str>) -> Result<(), HiveError> {
+        self.set_profile_tool(name, tool)
+    }
+
+    fn hive_edit_relay(
+        &self,
+        name: &str,
+        tool: &str,
+        model: RelayModel<'_>,
+    ) -> Result<(), HiveError> {
         let effort = crate::tools::effort_for(tool, model.effort);
         let edit =
             ["hives", "relay", "edit", name, "--model", model.model, "--effort", effort, "-o", "json"];
@@ -1236,6 +1246,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
     // cannot make must be refused, not faked.
     capabilities.hivectl_relay_pause = has("relay.pause");
     capabilities.hivectl_relay_copies = has("relay.copies");
+    capabilities.hivectl_set_ai_tool = has("hives.set_ai_tool");
     capabilities.hivectl_relay_intake = has("relay.intake");
     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
@@ -1858,6 +1869,45 @@ mod tests {
         );
         assert!(reply_payload(r#"{"success":false,"error":"nope"}"#, "hivectl test").is_err());
         assert!(reply_payload("hives help text, no json", "hivectl test").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn changing_the_saved_tool_requires_support_and_a_stopped_relay() {
+        for (case, features, state, succeeds) in [
+            ("old", "[]", "stopped", false),
+            ("running", r#"["hives.set_ai_tool"]"#, "running", false),
+            ("stopped", r#"["hives.set_ai_tool"]"#, "stopped", true),
+        ] {
+            let path = fake_hivectl(
+                case,
+                &format!(
+                    r#"
+case "$1 $2" in
+  "version -o") echo '{{"hivectl_version":"6.300.0"}}' ;;
+  "capabilities -o") echo '{{"schema":"hive.capabilities/v1","features":{features}}}' ;;
+  "relay status") echo '{{"state":"{state}"}}' ;;
+  "hives set")
+    [ "{succeeds}" = true ] || exit 99
+    case "$*" in
+      "hives set bees -o json --backend claude --model  --effort "|"hives set bees -o json --clear-ai-tool") ;;
+      *) exit 98 ;;
+    esac ;;
+  *) exit 97 ;;
+esac
+"#
+                ),
+            );
+            let client = client_for(path);
+            for tool in [Some("claude"), None] {
+                let result = client.hive_set_ai_tool("bees", tool);
+                match case {
+                    "old" => assert!(matches!(result, Err(HiveError::CapabilityMissing { .. }))),
+                    "running" => assert!(matches!(result, Err(HiveError::Other(_)))),
+                    _ => result.unwrap(),
+                }
+            }
+        }
     }
 
     #[test]

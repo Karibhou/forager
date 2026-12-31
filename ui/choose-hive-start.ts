@@ -16,9 +16,23 @@ import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view
 import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
 import { showToolNote, toolLock, toolOf } from "./ai-tool.js";
+import {
+  canPickSavedTool,
+  pickSavedTool,
+  savedToolDraft,
+  savingHiveTool,
+} from "./choose-hive-saved-tool.js";
 import { showToolTiles } from "./tool-tiles.js";
 import { invoke } from "./tauri.js";
-import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
+import {
+  byId,
+  joinedHives,
+  newTool,
+  page,
+  renderSetup,
+  saveChoice,
+  showNewsAfter,
+} from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
 
 const showSlowStart = slowStartCard(() => byId("btn-start"));
@@ -89,13 +103,16 @@ export function renderTool(): void {
   const lock = toolLock(page.state);
   const own = page.state?.hive_tool;
   const defaults = page.state?.defaults;
+  const canPick = canPickSavedTool();
+  const draft = savedToolDraft();
   showToolTiles(byId("tool"), {
-    chosen: defaults ? (own ?? "") : toolOf(page.state),
+    chosen: draft ?? (defaults ? (own ?? "") : toolOf(page.state)),
     defaultTool: defaults?.tool,
-    locked: page.state === null || lock !== null,
+    saved: joinedHives().find(({ name }) => name === page.state?.hive?.hive_name)?.own_tools,
+    locked: savingHiveTool() || page.state === null || (!canPick && lock !== null),
   });
   byId("tool-own").textContent = own === undefined ? "" : " · own";
-  byId("tool-note").textContent = lock ?? "";
+  byId("tool-note").textContent = canPick ? "" : (lock ?? "");
   showToolNote(byId("tool-sign-in"), page.state);
 }
 
@@ -103,6 +120,8 @@ export function renderTool(): void {
 // default. The service answers with the consent, the model and the effort it has
 // for that tool, and the hive is asked again.
 export async function saveTool(tool: string): Promise<void> {
+  if (savingHiveTool()) return;
+  if (canPickSavedTool() && toolLock(page.state)) return pickSavedTool(tool);
   // A service from before that has one tool for every hive.
   const hive = page.state?.defaults ? { hive: page.state.hive?.hive_name } : {};
   try {
