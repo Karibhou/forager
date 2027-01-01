@@ -9,7 +9,7 @@ use forager_core::reason::Reason;
 use forager_core::service::ServiceCommand;
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::state::{ForagerState, KnownBadRelease, Mode};
-use forager_core::status::{StatusKind, fallback_notice, surface};
+use forager_core::status::{AttentionNotices, StatusKind, fallback_notice, surface};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -89,6 +89,21 @@ fn without_a_tray_a_notification_names_it_once() {
     assert_eq!(notice.title, "docs-scan needs attention");
     assert!(notice.body.contains("Follow the steps on the Status page"), "{}", notice.body);
     assert_eq!(fallback_notice(Some(surface(&after).kind), &after), None);
+}
+
+#[test]
+fn another_relay_can_need_attention_while_one_already_does() {
+    let mut attention = AttentionNotices::default();
+    let first = signed_out();
+    let second = row("review", "NeedsAttention", false, None);
+
+    let notices = attention.update(&state(std::slice::from_ref(&first)));
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].title, "docs-scan needs attention");
+
+    let notices = attention.update(&state(&[first, second]));
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].title, "review needs attention");
 }
 
 #[test]

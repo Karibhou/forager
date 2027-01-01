@@ -1,5 +1,7 @@
 //! Background service runtime.
 
+mod observation;
+
 use super::{
     ServiceCommand,
     client::{self, ServiceClient},
@@ -1298,11 +1300,6 @@ impl ForagerService {
         })
     }
 
-    /// Subscribe to the events the service publishes.
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.shared.events.subscribe()
-    }
-
     /// Get the auth token for client connections.
     pub fn auth_token(&self) -> &AuthToken {
         self.config.auth_token()
@@ -1321,11 +1318,6 @@ impl ForagerService {
             }
             _ => Ok(()),
         }
-    }
-
-    /// Get current state.
-    pub async fn get_state(&self) -> ForagerState {
-        self.shared.current_state().await
     }
 
     /// Stop accepting clients, remove the socket and token, and release the

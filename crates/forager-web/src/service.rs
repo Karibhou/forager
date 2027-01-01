@@ -7,7 +7,11 @@
 
 use forager_core::protocol::Event;
 use forager_core::service::{ForagerService, notify, socket::AlreadyRunning};
+use forager_core::state::ForagerState;
+use forager_core::status::{AttentionNotices, Notice};
 use std::collections::HashMap;
+use std::future::Future;
+use tokio::sync::broadcast;
 use tracing::{info, warn};
 
 /// The title of the notification for the service's notice `reason`, or None
@@ -50,6 +54,44 @@ async fn show(title: &str, body: &str) -> zbus::Result<()> {
     Ok(())
 }
 
+/// Consume the background service's events even when there are no web clients.
+async fn deliver_notices<F, Delivery>(
+    initial: ForagerState,
+    mut events: broadcast::Receiver<Event>,
+    mut deliver: F,
+) where
+    F: FnMut(Notice) -> Delivery,
+    Delivery: Future<Output = ()>,
+{
+    let mut attention = AttentionNotices::default();
+    for notice in attention.update(&initial) {
+        deliver(notice).await;
+    }
+    loop {
+        match events.recv().await {
+            Ok(Event::State(state)) => {
+                for notice in attention.update(&state) {
+                    deliver(notice).await;
+                }
+            }
+            Ok(Event::Notice { reason }) => {
+                if let Some(title) = notification_title(&reason) {
+                    deliver(Notice {
+                        title: title.into(),
+                        body: notify::notification_body(&reason).into(),
+                    })
+                    .await;
+                }
+            }
+            Ok(Event::Exiting) | Err(broadcast::error::RecvError::Closed) => break,
+            Err(broadcast::error::RecvError::Lagged(count)) => {
+                warn!("Skipped {count} events while delivering desktop notifications");
+            }
+            Ok(_) => {}
+        }
+    }
+}
+
 /// Run the service until it is quit or signalled, then end the process.
 pub fn run() -> anyhow::Result<()> {
     info!("Starting Forager background service");
@@ -66,20 +108,12 @@ pub fn run() -> anyhow::Result<()> {
             Err(e) => return Err(e),
         };
 
-        let mut events = service.subscribe();
-        tokio::spawn(async move {
-            while let Ok(event) = events.recv().await {
-                if event == Event::Exiting {
-                    break;
-                }
-                if let Event::Notice { reason } = event {
-                    let Some(title) = notification_title(&reason) else { continue };
-                    if let Err(e) = show(title, notify::notification_body(&reason)).await {
-                        warn!("Cannot show the notification: {e}");
-                    }
-                }
+        let (initial, events) = service.subscribe_with_state().await;
+        tokio::spawn(deliver_notices(initial, events, |notice| async move {
+            if let Err(e) = show(&notice.title, &notice.body).await {
+                warn!("Cannot show the notification: {e}");
             }
-        });
+        }));
 
         // SIGTERM is how a session manager ends the service at logout: it
         // takes the same path as Ctrl-C, so the relay is handed back.
@@ -103,6 +137,36 @@ pub fn run() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn attention_is_delivered_once_per_episode_with_no_tab_open() {
+        use forager_core::service::state_machine::ServiceStateMachine;
+        use forager_core::state::Mode;
+        use std::future::ready;
+
+        let mut idle = ServiceStateMachine::initial_state();
+        idle.mode = Mode::Idle;
+        let mut needs_attention = idle.clone();
+        needs_attention.mode = Mode::NeedsAttention;
+
+        let (sender, events) = broadcast::channel(16);
+        for state in [&needs_attention, &needs_attention, &idle, &needs_attention] {
+            sender.send(Event::State(state.clone())).unwrap();
+        }
+        sender.send(Event::Exiting).unwrap();
+
+        let mut delivered = Vec::new();
+        deliver_notices(idle, events, |notice| {
+            delivered.push(notice.title);
+            ready(())
+        })
+        .await;
+
+        assert_eq!(
+            delivered,
+            ["Forager needs attention", "Forager needs attention"]
+        );
+    }
 
     #[test]
     fn notices_that_are_not_for_the_desktop_have_no_title() {

@@ -330,6 +330,51 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
         Some(relay) => (shown_name_beside(relay.name, own), relay.reason),
         None => ("Forager".to_string(), state.reason.as_ref()),
     };
+    Some(attention_notice(&name, reason))
+}
+
+/// Tracks which relays already triggered a desktop notification. A relay
+/// can enter attention independently of the other relays on the same hive.
+#[derive(Default)]
+pub struct AttentionNotices {
+    active: std::collections::HashSet<Option<String>>,
+}
+
+impl AttentionNotices {
+    pub fn update(&mut self, state: &ForagerState) -> Vec<Notice> {
+        let own = state.hive.as_ref().map(|hive| hive.hive_name.as_str());
+        let relays = several(state);
+        let mut active = std::collections::HashSet::new();
+        let mut notices = Vec::new();
+        if relays.is_empty() {
+            if state.mode == Mode::NeedsAttention {
+                let key = own.map(str::to_owned);
+                if !self.active.contains(&key) {
+                    notices.push(attention_notice("Forager", state.reason.as_ref()));
+                }
+                active.insert(key);
+            }
+        } else {
+            for relay in relays
+                .iter()
+                .filter(|relay| relay.kind == StatusKind::NeedsAttention)
+            {
+                let key = Some(relay.name.to_owned());
+                let already_active = self.active.contains(&key);
+                if active.insert(key) && !already_active {
+                    notices.push(attention_notice(
+                        &shown_name_beside(relay.name, own),
+                        relay.reason,
+                    ));
+                }
+            }
+        }
+        self.active = active;
+        notices
+    }
+}
+
+fn attention_notice(name: &str, reason: Option<&Reason>) -> Notice {
     let body = match reason {
         Some(reason) => match reason.action() {
             Some(action) if !action.is_empty() => format!("{}. {}.", reason.text(), action),
@@ -337,8 +382,8 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
         },
         None => "Open Forager to see what it needs.".to_string(),
     };
-    Some(Notice {
+    Notice {
         title: format!("{name} needs attention"),
         body,
-    })
+    }
 }
