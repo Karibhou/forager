@@ -1,9 +1,10 @@
 //! The background service, run by this program with `--service`, as the
 //! window runs it in `src-tauri/src/service/mod.rs`.
 //!
-//! The service is `forager-core`'s and needs no window. Its notices become
-//! desktop notifications here, through the desktop's notification service on
-//! the session bus, so they come whether a tab is open or not.
+//! The service is `forager-core`'s and needs no window. Its notices and relay
+//! attention changes become desktop notifications here, through the desktop's
+//! notification service on the session bus, so they come whether a tab is open
+//! or not.
 
 use forager_core::protocol::Event;
 use forager_core::service::{ForagerService, notify, socket::AlreadyRunning};
