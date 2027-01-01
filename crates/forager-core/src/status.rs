@@ -3,6 +3,7 @@
 //! does not. Kept free of any toolkit so the mapping can be tested.
 
 use crate::reason::Reason;
+use crate::service::notify::sign_in_notice;
 use crate::settings::{shown_name, shown_name_beside};
 use crate::state::{AfterTask, ForagerState, KnownBadRelease, Mode};
 
@@ -341,13 +342,19 @@ pub struct AttentionNotices {
 }
 
 impl AttentionNotices {
+    /// Reports relays newly needing attention and tracks them until they recover
+    /// or their reason becomes a sign-in issue. The service announces sign-in
+    /// issues separately, once for all relays that share them.
     pub fn update(&mut self, state: &ForagerState) -> Vec<Notice> {
+        let needs_own_notice = |reason: Option<&Reason>| {
+            reason.is_none_or(|reason| sign_in_notice(reason).is_none())
+        };
         let own = state.hive.as_ref().map(|hive| hive.hive_name.as_str());
         let relays = several(state);
         let mut active = std::collections::HashSet::new();
         let mut notices = Vec::new();
         if relays.is_empty() {
-            if state.mode == Mode::NeedsAttention {
+            if state.mode == Mode::NeedsAttention && needs_own_notice(state.reason.as_ref()) {
                 let key = own.map(str::to_owned);
                 if !self.active.contains(&key) {
                     notices.push(attention_notice("Forager", state.reason.as_ref()));
@@ -357,7 +364,9 @@ impl AttentionNotices {
         } else {
             for relay in relays
                 .iter()
-                .filter(|relay| relay.kind == StatusKind::NeedsAttention)
+                .filter(|relay| {
+                    relay.kind == StatusKind::NeedsAttention && needs_own_notice(relay.reason)
+                })
             {
                 let key = Some(relay.name.to_owned());
                 let already_active = self.active.contains(&key);

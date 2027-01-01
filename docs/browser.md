@@ -108,9 +108,10 @@ background service, and its relays.
 - A tab left open after Forager has quit says only that, over the whole page:
   nothing on it can be used. One left open after a crash says so at the top of
   the page, and offers to restart the service.
-- The background service sends a desktop notification each time a relay
-  starts to need attention, even with every tab closed. It also notifies you
-  when a sign-in ends, a paused task is handed back or a release is withdrawn.
+- The background service sends desktop notifications even with every tab
+  closed. Relays that share a sign-in or API key issue share one notification.
+  Other attention episodes are reported once per relay. The service also
+  notifies you when a paused task is handed back or a release is withdrawn.
 - **Quit Forager** ends the background service and the program.
 
 ### Watching and controlling a session

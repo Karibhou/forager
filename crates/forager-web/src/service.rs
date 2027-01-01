@@ -169,6 +169,73 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn relays_sharing_a_sign_in_issue_deliver_one_notification() {
+        use forager_core::reason::{LoginType, Reason};
+        use forager_core::service::state_machine::ServiceStateMachine;
+        use forager_core::state::{HiveRef, Mode, RelaySummary};
+        use std::future::ready;
+
+        for reason in [
+            Reason::login_expired(LoginType::Claude),
+            Reason::tool_sign_in_needed("codex login --device-auth"),
+            Reason::tool_key_refused(),
+        ] {
+            let mut initial = ServiceStateMachine::initial_state();
+            initial.mode = Mode::NeedsAttention;
+            initial.reason = Some(reason.clone());
+            initial.hive = Some(HiveRef {
+                hub_url: "https://hub.example.com".into(),
+                hive_name: "bees".into(),
+                description: None,
+                open_work_count: 0,
+            });
+
+            let mut shared = initial.clone();
+            shared.relays = ["docs", "scan"]
+                .into_iter()
+                .map(|name| RelaySummary {
+                    name: name.into(),
+                    mode: Mode::NeedsAttention,
+                    relay: None,
+                    task: None,
+                    reason: Some(reason.clone()),
+                    quota: None,
+                    role: None,
+                    after_task: None,
+                })
+                .collect();
+            let sign_in = notify::LoginExpiryNotifier::default()
+                .observe_all(std::iter::repeat_n(&reason, 3));
+            let (sender, events) = broadcast::channel(16);
+            sender.send(Event::State(shared.clone())).unwrap();
+            for reason in sign_in {
+                sender.send(Event::Notice { reason }).unwrap();
+            }
+            sender.send(Event::State(shared.clone())).unwrap();
+
+            // The docs relay now needs attention for another reason without
+            // passing through Idle. The other relays still need the sign-in.
+            shared.relays[0].reason = None;
+            sender.send(Event::State(shared.clone())).unwrap();
+            sender.send(Event::State(shared)).unwrap();
+            sender.send(Event::Exiting).unwrap();
+
+            let mut delivered = Vec::new();
+            deliver_notices(initial, events, |notice| {
+                delivered.push(notice.title);
+                ready(())
+            })
+            .await;
+
+            assert_eq!(
+                delivered,
+                ["Forager needs you to sign in", "docs needs attention"],
+                "{reason:?}"
+            );
+        }
+    }
+
     #[test]
     fn notices_that_are_not_for_the_desktop_have_no_title() {
         assert_eq!(notification_title("something else happened"), None);
