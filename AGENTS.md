@@ -31,7 +31,7 @@ service state machine before changing anything that crosses that boundary.
 - `./scripts/check-file-size.sh` reports `.rs` and `.ts` files that grow past
   800 non-test lines, or past their entry in
   `scripts/file-size-baseline.txt`. Move code out of such a file; do not raise
-  its entry. `--test` and `--coverage` run this too, as a warning for now.
+  its entry. `--test` and `--coverage` fail when a file exceeds its limit.
 - CI also runs an advisory `cargo-mutants` job on pull requests that change
   `crates/forager-core` or `Cargo.lock`. Its missed mutants do not fail the
   check; see
