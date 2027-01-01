@@ -10,11 +10,10 @@ fi
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 
 # This runs here because Git in the container may not be able to list the
-# tracked files. It only warns until the first release after it was added is
-# out; remove --warn then, so that it fails the build.
+# tracked files.
 if [[ $mode == --test || $mode == --coverage ]]; then
   "$root/scripts/check-file-size.sh" --self-test
-  "$root/scripts/check-file-size.sh" --warn "$root"
+  "$root/scripts/check-file-size.sh" "$root"
 fi
 
 engine=${CONTAINER_ENGINE:-}
