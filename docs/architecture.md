@@ -799,8 +799,9 @@ way into the same background service: the program `forager-web` serves the
 pages of `ui/` on `127.0.0.1` and answers the commands they call, so they
 run in the person's own browser. Its `--service` mode is the background
 service, `forager-core`'s `ForagerService`, run as the window runs it. It
-turns the service's `Notice` events into desktop notifications through
-`org.freedesktop.Notifications` on the session bus, not through Tauri.
+turns the service's `Notice` events and relay attention state changes into
+desktop notifications through `org.freedesktop.Notifications` on the session
+bus, not through Tauri.
 
 ```
 browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──▶ background service

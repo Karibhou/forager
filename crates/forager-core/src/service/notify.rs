@@ -23,7 +23,7 @@ pub struct LoginExpiryNotifier {
 /// [`Reason::ToolSignInNeeded`] instead of [`Reason::LoginExpired`], because
 /// `for_tool` puts its sign-in command in the reason. A tool with an API key
 /// shows up as [`Reason::ToolKeyRefused`].
-fn sign_in_notice(reason: &Reason) -> Option<String> {
+pub(crate) fn sign_in_notice(reason: &Reason) -> Option<String> {
     match reason {
         Reason::LoginExpired { which, action } => {
             Some(format!("{PREFIX}{}. {action}.", login_name(*which)))

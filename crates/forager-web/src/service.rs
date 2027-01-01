@@ -1,13 +1,18 @@
 //! The background service, run by this program with `--service`, as the
 //! window runs it in `src-tauri/src/service/mod.rs`.
 //!
-//! The service is `forager-core`'s and needs no window. Its notices become
-//! desktop notifications here, through the desktop's notification service on
-//! the session bus, so they come whether a tab is open or not.
+//! The service is `forager-core`'s and needs no window. Its notices and relay
+//! attention changes become desktop notifications here, through the desktop's
+//! notification service on the session bus, so they come whether a tab is open
+//! or not.
 
 use forager_core::protocol::Event;
 use forager_core::service::{ForagerService, notify, socket::AlreadyRunning};
+use forager_core::state::ForagerState;
+use forager_core::status::{AttentionNotices, Notice};
 use std::collections::HashMap;
+use std::future::Future;
+use tokio::sync::broadcast;
 use tracing::{info, warn};
 
 /// The title of the notification for the service's notice `reason`, or None
@@ -50,6 +55,44 @@ async fn show(title: &str, body: &str) -> zbus::Result<()> {
     Ok(())
 }
 
+/// Consume the background service's events even when there are no web clients.
+async fn deliver_notices<F, Delivery>(
+    initial: ForagerState,
+    mut events: broadcast::Receiver<Event>,
+    mut deliver: F,
+) where
+    F: FnMut(Notice) -> Delivery,
+    Delivery: Future<Output = ()>,
+{
+    let mut attention = AttentionNotices::default();
+    for notice in attention.update(&initial) {
+        deliver(notice).await;
+    }
+    loop {
+        match events.recv().await {
+            Ok(Event::State(state)) => {
+                for notice in attention.update(&state) {
+                    deliver(notice).await;
+                }
+            }
+            Ok(Event::Notice { reason }) => {
+                if let Some(title) = notification_title(&reason) {
+                    deliver(Notice {
+                        title: title.into(),
+                        body: notify::notification_body(&reason).into(),
+                    })
+                    .await;
+                }
+            }
+            Ok(Event::Exiting) | Err(broadcast::error::RecvError::Closed) => break,
+            Err(broadcast::error::RecvError::Lagged(count)) => {
+                warn!("Skipped {count} events while delivering desktop notifications");
+            }
+            Ok(_) => {}
+        }
+    }
+}
+
 /// Run the service until it is quit or signalled, then end the process.
 pub fn run() -> anyhow::Result<()> {
     info!("Starting Forager background service");
@@ -66,20 +109,12 @@ pub fn run() -> anyhow::Result<()> {
             Err(e) => return Err(e),
         };
 
-        let mut events = service.subscribe();
-        tokio::spawn(async move {
-            while let Ok(event) = events.recv().await {
-                if event == Event::Exiting {
-                    break;
-                }
-                if let Event::Notice { reason } = event {
-                    let Some(title) = notification_title(&reason) else { continue };
-                    if let Err(e) = show(title, notify::notification_body(&reason)).await {
-                        warn!("Cannot show the notification: {e}");
-                    }
-                }
+        let (initial, events) = service.subscribe_with_state().await;
+        tokio::spawn(deliver_notices(initial, events, |notice| async move {
+            if let Err(e) = show(&notice.title, &notice.body).await {
+                warn!("Cannot show the notification: {e}");
             }
-        });
+        }));
 
         // SIGTERM is how a session manager ends the service at logout: it
         // takes the same path as Ctrl-C, so the relay is handed back.
@@ -103,6 +138,103 @@ pub fn run() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn attention_is_delivered_once_per_episode_with_no_tab_open() {
+        use forager_core::service::state_machine::ServiceStateMachine;
+        use forager_core::state::Mode;
+        use std::future::ready;
+
+        let mut idle = ServiceStateMachine::initial_state();
+        idle.mode = Mode::Idle;
+        let mut needs_attention = idle.clone();
+        needs_attention.mode = Mode::NeedsAttention;
+
+        let (sender, events) = broadcast::channel(16);
+        for state in [&needs_attention, &needs_attention, &idle, &needs_attention] {
+            sender.send(Event::State(state.clone())).unwrap();
+        }
+        sender.send(Event::Exiting).unwrap();
+
+        let mut delivered = Vec::new();
+        deliver_notices(idle, events, |notice| {
+            delivered.push(notice.title);
+            ready(())
+        })
+        .await;
+
+        assert_eq!(
+            delivered,
+            ["Forager needs attention", "Forager needs attention"]
+        );
+    }
+
+    #[tokio::test]
+    async fn relays_sharing_a_sign_in_issue_deliver_one_notification() {
+        use forager_core::reason::{LoginType, Reason};
+        use forager_core::service::state_machine::ServiceStateMachine;
+        use forager_core::state::{HiveRef, Mode, RelaySummary};
+        use std::future::ready;
+
+        for reason in [
+            Reason::login_expired(LoginType::Claude),
+            Reason::tool_sign_in_needed("codex login --device-auth"),
+            Reason::tool_key_refused(),
+        ] {
+            let mut initial = ServiceStateMachine::initial_state();
+            initial.mode = Mode::NeedsAttention;
+            initial.reason = Some(reason.clone());
+            initial.hive = Some(HiveRef {
+                hub_url: "https://hub.example.com".into(),
+                hive_name: "bees".into(),
+                description: None,
+                open_work_count: 0,
+            });
+
+            let mut shared = initial.clone();
+            shared.relays = ["docs", "scan"]
+                .into_iter()
+                .map(|name| RelaySummary {
+                    name: name.into(),
+                    mode: Mode::NeedsAttention,
+                    relay: None,
+                    task: None,
+                    reason: Some(reason.clone()),
+                    quota: None,
+                    role: None,
+                    after_task: None,
+                })
+                .collect();
+            let sign_in = notify::LoginExpiryNotifier::default()
+                .observe_all(std::iter::repeat_n(&reason, 3));
+            let (sender, events) = broadcast::channel(16);
+            sender.send(Event::State(shared.clone())).unwrap();
+            for reason in sign_in {
+                sender.send(Event::Notice { reason }).unwrap();
+            }
+            sender.send(Event::State(shared.clone())).unwrap();
+
+            // The docs relay now needs attention for another reason without
+            // passing through Idle. The other relays still need the sign-in.
+            shared.relays[0].reason = None;
+            sender.send(Event::State(shared.clone())).unwrap();
+            sender.send(Event::State(shared)).unwrap();
+            sender.send(Event::Exiting).unwrap();
+
+            let mut delivered = Vec::new();
+            deliver_notices(initial, events, |notice| {
+                delivered.push(notice.title);
+                ready(())
+            })
+            .await;
+
+            assert_eq!(
+                delivered,
+                ["Forager needs you to sign in", "docs needs attention"],
+                "{reason:?}"
+            );
+        }
+    }
 
     #[test]
     fn notices_that_are_not_for_the_desktop_have_no_title() {
