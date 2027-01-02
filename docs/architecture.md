@@ -697,8 +697,10 @@ session tab ──HTTP on 127.0.0.2──▶    (session, scoped path and cookie
 
 - On the pages' origin, `ui/browser.ts` sends commands by `POST` to
   `/api/invoke/<command>` and subscribes to `/api/events` for state, events
-  and command progress. The server sends the last state first. Session tabs
-  post to `/session/<id>/api/invoke/<command>`.
+  and command progress. The tabs of a browser share that one stream
+  (`ui/event-stream.ts`): one tab reads it and tells the others. The server
+  sends the last state first. Session tabs post to
+  `/session/<id>/api/invoke/<command>`.
 - `commands.rs` dispatches commands, including those that return an action
   to open, navigate or close a tab. Its tests check the commands called by
   the pages. The first-run checks live in `forager-core/src/setup/`, the
