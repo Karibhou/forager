@@ -185,8 +185,6 @@ class FakeEventSource {
   }
 }
 
-// This test ends Forager on purpose, after which this module answers nothing
-// any more, so it runs before the tests that listen for less final events.
 test("browser: an old session tab tells you to reopen it from the relay card", async () => {
   const page = fakePage();
   const scope = `/session/${"a".repeat(64)}`;
@@ -219,6 +217,8 @@ test("browser: an old session tab tells you to reopen it from the relay card", a
   }
 });
 
+// This test ends Forager on purpose, after which this module answers nothing
+// any more, so it runs before the tests that listen for less final events.
 test("browser: when Forager has quit the tab says only that, and hears no more", async () => {
   const page = fakePage();
   Object.assign(globalThis, { document: page.doc, EventSource: FakeEventSource });

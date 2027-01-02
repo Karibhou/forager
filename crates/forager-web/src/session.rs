@@ -3,10 +3,10 @@
 //! What a session shows is written by an AI at work on other people's
 //! repositories, so these tabs are kept apart from Forager's other pages:
 //! they are served on an origin of their own, `127.0.0.2`, and a tab there
-//! may call the commands in [`OWN_COMMANDS`] and no other. Which relay a tab
-//! shows is decided here, by the cookie the server gave it when it was
-//! opened, never by the page: a session tab cannot reach another relay's
-//! session, nor any command of the pages, whatever may come to run in it.
+//! may call the commands in [`OWN_COMMANDS`] and no other. The server looks
+//! up the relay's session by the opaque ID in the request path and requires
+//! the token in the HttpOnly cookie scoped to that session's path. A session
+//! tab cannot reach another relay's session or call the pages' commands.
 //! Nothing of a session is logged or saved: only whether its command could be
 //! read at all, never what it shows.
 //!
