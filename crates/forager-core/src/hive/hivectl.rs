@@ -21,6 +21,9 @@ use std::time::{Duration, Instant};
 pub mod auth;
 pub mod download;
 mod saved_tool;
+mod start_failure;
+
+pub use start_failure::{StartCause, StartFailure, status_unreadable};
 
 /// Real hivectl implementation.
 pub struct HivectlClient {
@@ -1380,19 +1383,6 @@ fn isolation_text(value: &Value) -> Option<String> {
 /// choice: hivectl reads it as not set.
 fn runtime_chosen() -> bool {
     std::env::var_os(CONTAINER_RUNTIME_ENV).is_some_and(|runtime| !runtime.is_empty())
-}
-
-/// Whether `hivectl relay start` failed only because its `--wait` ran out:
-/// the relay is still being started, and another `relay start` goes on
-/// waiting for it (hive's `waitRelayStarted`). `Some(true)` when what holds it
-/// up is the download of its container image: hive's launcher prints `Pulling
-/// <image>` before it, and its next line only afterwards.
-pub fn still_starting(stderr: &str) -> Option<bool> {
-    if !stderr.contains("its supervisor is still starting it") {
-        return None;
-    }
-    let last = stderr.lines().rev().map(str::trim).find(|line| !line.is_empty());
-    Some(last.is_some_and(|line| line.starts_with("Pulling ")))
 }
 
 /// Whether hivectl's error says it has no hive profiles yet.
