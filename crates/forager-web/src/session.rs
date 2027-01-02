@@ -288,7 +288,8 @@ pub async fn open(relay: Option<String>, app: &Arc<App>) -> Result<Value, String
 }
 
 /// Run the command `name` of a session tab on the session `watched` shows.
-/// Which relay that is rests on the tab's cookie, not on the arguments.
+/// Which relay that is rests on the session path and its matching cookie, not
+/// on the arguments.
 pub async fn run(name: &str, args: Value, watched: &Arc<Watched>) -> Result<Value, String> {
     watched.seen();
     match name {

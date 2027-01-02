@@ -42,7 +42,9 @@ pub const REQUEST_HEADER: &str = "x-forager-request";
 /// The cookie that holds the secret in the browser.
 pub const COOKIE: &str = "forager";
 
-/// The cookie that names the one session a session tab may watch.
+/// The cookie that holds a session tab's token. It is scoped to the
+/// session's `/session/<id>/` path, and the token must match the session that
+/// path names.
 pub const SESSION_COOKIE: &str = "forager-session";
 
 /// The header the program itself uses to reach a Forager that already runs.

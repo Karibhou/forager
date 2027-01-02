@@ -1,4 +1,5 @@
-// A command is a POST to `/api/invoke/<command>`; events and the messages of
+// A command is a POST to `/api/invoke/<command>`, or from a session tab to
+// `/session/<id>/api/invoke/<command>`; events and the messages of
 // channels come from one stream of server-sent events, `/api/events`, which
 // the tabs of this browser share (`./event-stream.ts`). The browser sends the
 // cookie with Forager's secret itself: no page can read it.
