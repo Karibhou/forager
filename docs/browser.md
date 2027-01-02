@@ -135,7 +135,7 @@ and ends. It starts nothing and opens no tab.
   after a quit.
 - Starting Forager again while it runs opens a new tab on the Forager that
   already runs. It doesn't start a second one.
-- Closing a tab stops nothing, just as closing the window doesn't.
+- Closing a tab stops nothing.
 - Every open tab shows a change of state without a reload.
 - A tab left open after Forager has quit says only that, over the whole page:
   nothing on it can be used. One left open after a crash says so at the top of
@@ -164,36 +164,34 @@ from everything else.
   they refuse any other website's, so nothing that may come to run in a
   session tab can reach the rest of Forager. The two origins cannot read
   each other's cookies.
-- What the session shows, and what control of it does, is as in the window:
-  the screen is read about once a second, keys go to the AI only while you
+- The screen is read about once a second, keys go to the AI only while you
   have control, and control ends by itself after ten minutes without a key.
-- A browser does not tell Forager when a tab closes, as the window did. So
-  once a session tab has asked for nothing for a minute, Forager ends what
+- A browser does not tell Forager when a tab closes. So once a session tab
+  has asked for nothing for a minute, Forager ends what
   reads and controls that session, in the container too: the tab was closed,
   or is out of sight. A tab that comes back shows the session again; its
   control has ended, and **Take control** gives it back.
 
 ### The first run, and the Feedback page
 
-Every page works in the browser now: the setup checks, installing hivectl,
-the GitHub and Claude Code sign-ins, **Start** (which runs the setup checks
-first), and the Feedback page, each answering as the window does. What each
-does beyond the page is the program's, not the page's:
+Every page works in the browser: the setup checks, installing hivectl, the
+GitHub and Claude Code sign-ins, **Start** (which runs the setup checks
+first), and the Feedback page. What each does beyond the page is the
+program's, not the page's:
 
-- The setup checks read the computer as the window's did: the container
-  runtime, hivectl and its abilities, the stored sign-ins. **Install
-  hivectl** downloads, verifies and installs it the same way.
+- The setup checks read the computer: the container runtime, hivectl and its
+  abilities, the stored sign-ins. **Install hivectl** downloads, verifies and
+  installs it the same way.
 - A sign-in opens your browser itself, at GitHub's device-code page or
   Claude Code's sign-in page, and the page shows the code to type there. The
   GitHub sign-in can be cancelled while it waits for you. A browser does not
-  tell Forager when the page that began a sign-in is closed or reloaded, as
-  the window did, so the ask for Claude Code's code ends by itself after
-  five minutes, and the GitHub sign-in ends with the device code GitHub
-  gave, whose life GitHub bounds.
-- The Feedback page sends a report as the window does, and its diagnostics
-  include the log, which both `forager-web` processes write under the XDG
-  state dir (`~/.local/state/forager` by default) — the same files the
-  window's processes write, so a report from either tells the same story.
+  tell Forager when the page that began a sign-in is closed or reloaded, so
+  the ask for Claude Code's code ends by itself after five minutes, and the
+  GitHub sign-in ends with the device code GitHub gave, whose life GitHub
+  bounds.
+- The Feedback page sends a report, and its diagnostics include the log,
+  which both `forager-web` processes write under the XDG state dir
+  (`~/.local/state/forager` by default).
 
 ## A link that opens Forager at a hive
 

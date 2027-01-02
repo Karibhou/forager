@@ -136,7 +136,7 @@ test("a table's rows are lists that fit the smallest window", async ({ page }) =
   await page.setViewportSize(SMALLEST);
   const document = page.getByRole("article");
   const row = document.locator("dl").filter({ hasText: "RELAY_PAUSE_FAILED" });
-  const names = ["The window says", "The log says", "Code", "What it means and what to do"];
+  const names = ["The page says", "The log says", "Code", "What it means and what to do"];
   await expect(row.locator("dt")).toHaveText(names);
   await expect(row.locator("dd").nth(2)).toHaveText("RELAY_PAUSE_FAILED");
   // The code is on one line.

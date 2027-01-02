@@ -45,5 +45,4 @@ install the fix by hand from the releases page — with the next release cut
 after the fix; no older tag gets its own fix. Keep this section current in
 the same pull request that publishes a new tag, as
 [docs/releasing.md](docs/releasing.md) keeps
-[`known-bad-releases.json`](known-bad-releases.json) and the metainfo
-`<releases>` list.
+[`known-bad-releases.json`](known-bad-releases.json).

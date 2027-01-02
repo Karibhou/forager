@@ -1,6 +1,6 @@
-//! Pass the background service's state to every open tab as it changes,. Reconnects when the service restarts,
-//! and starts it again, a few times, when it is gone. Returns once Forager
-//! has quit.
+//! Pass the background service's state to every open tab as it changes.
+//! Reconnects when the service restarts, and starts it again, a few times,
+//! when it is gone. Returns once Forager has quit.
 
 use crate::server::App;
 use forager_core::protocol::Event;

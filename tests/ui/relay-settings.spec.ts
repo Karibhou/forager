@@ -52,13 +52,15 @@ const open = async (
     ({ first, tools, refusal, away }) => {
       // Kept while a Save leads to another page.
       const calls: [string, unknown][] = JSON.parse(sessionStorage.getItem("calls") ?? "[]");
-      let hear = (_: { payload: unknown }) => {};
+      const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
       const models: Record<string, object> = {
         docs: { model: "claude-sonnet-5-5", effort: "low" },
       };
       Object.assign(window, {
         calls,
-        push: (payload: unknown) => hear({ payload }),
+        push(payload: unknown) {
+          for (const handler of handlers.get("forager://state") ?? []) handler({ payload });
+        },
         foragerTest: {
           core: {
             async invoke(command: string, args?: { name: string; model: string; effort: string }) {
@@ -106,8 +108,8 @@ const open = async (
             },
           },
           event: {
-            async listen(event: string, handler: typeof hear) {
-              if (event === "forager://state") hear = handler;
+            async listen(event: string, handler: (event: { payload: unknown }) => void) {
+              handlers.set(event, [...(handlers.get(event) ?? []), handler]);
               return () => {};
             },
           },
