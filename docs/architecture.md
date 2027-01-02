@@ -389,7 +389,7 @@ suggested action:
 | `SETUP_INCOMPLETE` | Setup incomplete (hivectl, sign-in, etc.). |
 | `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
 | `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |
-| `RELAY_STOPPED` | The relay is no longer running although Forager did not stop it. |
+| `RELAY_STOPPED` | The relay stopped on its own or was stopped externally, or Forager stopped it after its supervisor failed to bring it back within ten minutes. |
 | `RELAY_STOP_FAILED` | Forager could not stop the relay, which may still take work. Shown until the relay stops, or is paused and resumed. |
 | `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
@@ -665,7 +665,9 @@ computer has with the `computer` command, to offer only limits it can give.
 (`update_check.rs`) runs at start, then 24 h after a check that got an
 answer and 1 h after a check that failed (`next_update_check` in
 `service/runtime.rs`). Its result goes to `record_update_check`, which sets
-`update_available` when a newer release exists and sets
+`update_available` to what a check that got an answer found — so a release
+the maintainers withdrew since an earlier check offered it stops being
+shown, while a failed check changes nothing about the offer — and sets
 `update_check_failing` from the third failed check in a row, clearing it on
 the first check that gets an answer. That check also records
 `update_check_last_ok`, when the last answer came, kept in the settings

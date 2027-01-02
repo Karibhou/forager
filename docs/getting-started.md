@@ -43,15 +43,20 @@ container runtime."
   verifies the file before it installs it.
 - **3. GitHub sign-in.** Needed to open pull requests and write comments for
   you. If you are already signed in with the GitHub CLI (`gh`), this step is
-  ready. Otherwise choose **Sign in to GitHub**: Forager shows a short code
-  to type at `github.com/login/device` in your browser. You can copy the
-  code, open the page again from the step, and cancel the sign-in while it
-  waits.
+  ready. Otherwise choose **Sign in to GitHub**: Forager opens
+  `github.com/login/device` in your browser and shows a short code to type
+  there. You can copy the code, open the page again from the step, and cancel
+  the sign-in while it waits. When Forager cannot open a browser itself — on
+  a computer without a working `xdg-open`, WSL2 among them — the sign-in goes
+  on all the same: the step links the page, which opens in a tab of its own,
+  and the browser that shows Forager's page is enough to finish it.
 - **4. Claude Code sign-in.** Needed to run the AI tasks. You need a Claude
   plan that includes Claude Code; the free plan does not. If Claude Code is not
   installed on your computer, the step shows the command that installs it.
   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
-  the code Claude shows you back into Forager. When you lend another tool, this step
+  the code Claude shows you back into Forager. When no browser could be
+  opened, the ask for the code links Claude Code's sign-in page, which opens
+  in a tab of its own, so the box you paste the code into stays open. When you lend another tool, this step
   says how to sign in to that one: agy
   [after the first Start](#signing-in-to-agy), Cline by running `cline auth`
   and giving it an API key, Codex by running
@@ -386,7 +391,10 @@ has run. The same cards are on [the Status page](#the-status-page). While a
 relay does not run, its card has **Start** and **Settings**; while it runs,
 **Pause**, **Stop**, **Open session** and **Settings** — **Open session** is
 there as long as the relay runs, also while it is paused or finishes its
-last task. While a relay has a task or repairs one of your pull requests,
+last task. While `hivectl` brings a relay back — it ended the relay's
+container, as an update it makes by itself does — its card says **Starting…**
+and offers **Stop**, **Open session** and **Settings** only: there is no
+container to pause. While a relay has a task or repairs one of your pull requests,
 which its card names, **Stop** asks whether to
 **Finish the current task, then stop** or **Hand the task back and stop now**. An error
 of one relay is on that relay's card only. **Remove** is on a card of a
@@ -627,6 +635,12 @@ The card at the top has one of these states, and a line that says why:
 - **Idle**: no task runs right now. The line says why: Forager waits for a task
   from the hive or for agy's first usage reading, the relay reached the monthly
   spending cap you gave it with hivectl, or Forager is not contributing.
+- **Starting**: a relay is being started, or `hivectl` is bringing one back: it
+  ended the relay's container — as an update it makes by itself does — and
+  starts a new one. Forager leaves a relay that comes back alone until it runs
+  again, and stops it, with the `RELAY_STOPPED` reason, when it has not come
+  back within ten minutes. A relay that comes back has no container to pause,
+  so its card offers **Stop** only, beside **Open session** and **Settings**.
 - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
   terminal. **Resume** goes on, and so does `hivectl relay resume` in a
   terminal.
@@ -786,7 +800,11 @@ title and text. You can change or remove any of it.
   "relay 1", and repositories as "repository 1".
 
 If the report cannot be sent, your text stays. Try again, copy it, or finish
-in the browser. If GitHub's answer never came, the report may have arrived:
+in the browser. Finishing in the browser opens GitHub's issue page with the
+report filled in; when no browser could be opened, the review links that
+page, which opens in a tab of its own, and the report is pasted there as it
+would have been. If GitHub's
+answer never came, the report may have arrived:
 Forager looks for it before it offers to send it again. What you write is
 kept while you visit other pages, until you send it or Forager's window
 process ends. It is never written to disk.
