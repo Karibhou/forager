@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -59,7 +59,7 @@ const open = async (
       Object.assign(window, {
         calls,
         push: (payload: unknown) => hear({ payload }),
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: { name: string; model: string; effort: string }) {
               switch (command) {
@@ -358,7 +358,9 @@ test("the sum counts the copies that run now, also when some end meanwhile", asy
   await expect(box(page, "Copies")).toHaveValue("9");
 });
 
-type Tauri = { __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } } };
+type ScriptedApp = {
+  foragerTest: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
+};
 
 test("the free memory is read again when copies started or ended", async ({ page }) => {
   await open(page, "/relay-settings#docs");
@@ -366,7 +368,7 @@ test("the free memory is read again when copies started or ended", async ({ page
   const sum = page.locator("#copies-sum");
   await expect(sum).toContainText("24 GB");
   await page.evaluate((next) => {
-    const { core } = (window as unknown as Tauri).__TAURI__;
+    const { core } = (window as unknown as ScriptedApp).foragerTest;
     const answer = core.invoke;
     core.invoke = async (command, args) =>
       command === "computer"
@@ -380,7 +382,7 @@ test("the free memory is read again when copies started or ended", async ({ page
 test("what is typed while a Save is on its way stays", async ({ page }) => {
   await open(page, "/relay-settings#docs");
   await page.evaluate(() => {
-    const { core } = (window as unknown as Tauri).__TAURI__;
+    const { core } = (window as unknown as ScriptedApp).foragerTest;
     const answer = core.invoke;
     core.invoke = async (command, args) => {
       if (command === "edit_relay")

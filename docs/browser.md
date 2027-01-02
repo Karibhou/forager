@@ -1,10 +1,7 @@
 # Forager in the browser
 
-Forager is becoming a browser-first application
-([#798](https://github.com/hivecommons/forager/issues/798)): its pages run in
-your own browser, served by a small program on your computer, instead of in
-a desktop window. This page is about the work so far. It is for testers and
-contributors. `scripts/install.sh` installs, updates and removes it. The one
+Forager serves its pages in your own browser. `scripts/install.sh` installs,
+updates and removes it. The one
 program file it fetches is part of every release from
 [v0.1.0-rc2](https://github.com/hivecommons/forager/releases/tag/v0.1.0-rc2)
 on. Until a release for general use exists, the command installs nothing: it
@@ -72,6 +69,43 @@ for you. To do them yourself:
    xdg-mime default io.github.hivecommons.Forager.desktop x-scheme-handler/forager
    ```
 
+## Moving an older installation
+
+Open the old app and choose **Quit Forager** before installing the browser
+version. Let it finish or hand back any current task, and confirm the relay
+has stopped. Closing the old window alone leaves the service running.
+
+- **Desktop build:** Remove the old `forager` executable and any app-menu
+  entry you made for it. Keep your Forager configuration directory, the
+  profiles hivectl saved in `~/.config/hive`, and your desktop keyring. The
+  browser program uses those same settings, consent records, profiles and
+  saved keys.
+- **Flatpak:** After quitting, run
+  `flatpak uninstall io.github.hivecommons.Forager`. Add `--user` for a
+  per-user installation. Its separate settings under
+  `~/.var/app/io.github.hivecommons.Forager` are left on disk and do not need
+  to be moved.
+
+Check `${XDG_CONFIG_HOME:-$HOME/.config}/autostart/` for an old Forager entry
+before logging in again. If you had start-at-login enabled for the desktop
+build, keep the entry and replace its `Exec` line with
+`Exec=/home/you/.local/bin/forager-web --service`, using the actual installed
+path. If the entry launches the Flatpak, remove it. To enable start-at-login
+for Forager, save the following as
+`~/.config/autostart/io.github.hivecommons.Forager.desktop`, again with the
+actual path:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Forager
+Exec=/home/you/.local/bin/forager-web --service
+Terminal=false
+```
+
+Open Forager from the app menu after installing it. It opens in your default
+browser.
+
 ## Trying it from a checkout
 
 Build the frontend and the program, then start it from the repository root:
@@ -95,8 +129,6 @@ get a new one.
 `forager-web --version` prints the version, the same one **Preferences** shows,
 and ends. It starts nothing and opens no tab.
 
-Quit the desktop window first: the window and the browser version share one
-background service, and its relays.
 
 - The tab opens at **Status**, or at **Welcome** until you have agreed to the
   consent statement. That holds for every start, also while Forager runs and
@@ -246,9 +278,7 @@ computer. Other programs, and other users, can be on it too. So the server:
   wrote it still runs, so that starting Forager again can ask the running one
   for a ticket — and opens a tab only at the address that Forager itself
   names;
-- sends a `Content-Security-Policy` with every answer: the window's policy
-  from `tauri.conf.json` without the `ipc:` hosts, which exist only in the
-  window, plus `frame-ancestors 'none'` (the window has no frames). It
+- sends a `Content-Security-Policy` with every answer. It
   bounds what a script that came to run in a page can do — load nothing and
   reach nothing but Forager's own pages, GitHub and Claude — and keeps
   another site from showing a Forager page inside itself;
@@ -259,7 +289,7 @@ computer. Other programs, and other users, can be on it too. So the server:
   shows; it cannot rest on anything the page says about itself. This, too,
   has a test that fails without it.
 
-As in the window, API keys go from a page to the service, and never from the
+API keys go from a page to the service, and never from the
 service to a page. The code is in `crates/forager-web/src/guard.rs`,
 `peer.rs`, `secret.rs`, `session.rs` and `server.rs`, and each point has a
 test there.
