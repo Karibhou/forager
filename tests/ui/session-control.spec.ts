@@ -276,3 +276,86 @@ for (const colorScheme of ["light", "dark"] as const)
     await check();
     expect((await app(page)).calls).toEqual(["take_control"]);
   });
+
+test("two session tabs keep their own commands with shared browser cookies", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const tabs = [
+    { page, relay: "bees", scope: `/session/${"a".repeat(64)}`, keys: "", control: false },
+    {
+      page: await context.newPage(),
+      relay: "docs",
+      scope: `/session/${"b".repeat(64)}`,
+      keys: "",
+      control: false,
+    },
+  ];
+  // The actual browser stores both same-name cookies and sends the one for
+  // each request path. The companion Rust test exercises the real router.
+  for (const tab of tabs) {
+    await context.addCookies([
+      {
+        name: "forager-session",
+        value: tab.relay,
+        domain: new URL(baseURL!).hostname,
+        path: `${tab.scope}/`,
+        httpOnly: true,
+        sameSite: "Strict",
+      },
+    ]);
+  }
+  await context.route("**/session/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const tab = tabs.find(({ scope }) => path.startsWith(`${scope}/`))!;
+    const relative = path.slice(tab.scope.length);
+    if (!relative.startsWith("/api/invoke/")) {
+      const response = await route.fetch({ url: new URL(relative, baseURL).href });
+      await route.fulfill({ response });
+      return;
+    }
+    const cookie = (await route.request().allHeaders()).cookie;
+    if (cookie !== `forager-session=${tab.relay}`) {
+      await route.fulfill({ status: 403, json: "Wrong session cookie" });
+      return;
+    }
+    switch (relative.split("/").at(-1)) {
+      case "session_view":
+        await route.fulfill({
+          json: {
+            relay: tab.relay,
+            isolation: "docker",
+            state: "live",
+            snapshot: { columns: 20, rows: 1, cursor: null, lines: [tab.relay] },
+            control: tab.control,
+            ended: null,
+          },
+        });
+        return;
+      case "take_control":
+        tab.control = true;
+        break;
+      case "session_keys":
+        tab.keys += route.request().postDataJSON().keys;
+        break;
+      case "let_go":
+        tab.control = false;
+        break;
+    }
+    await route.fulfill({ json: null });
+  });
+  for (const tab of tabs) await tab.page.goto(`${tab.scope}/session.html`);
+  for (const tab of tabs) {
+    await tab.page.bringToFront();
+    await tab.page.reload();
+    await expect(tab.page).toHaveTitle(`Forager — Session of ${tab.relay}`);
+    await takeControl(tab.page);
+    await tab.page.keyboard.type(tab.relay);
+    await expect.poll(() => tab.keys).toBe(tab.relay);
+  }
+  await page.bringToFront();
+  await back(page).click();
+  await expect(seen(page)).toHaveText("Watching. Keys you press here do nothing.");
+  expect(tabs[1].control).toBe(true);
+});

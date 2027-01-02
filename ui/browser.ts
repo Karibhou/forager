@@ -35,6 +35,8 @@ let ended = false;
 /// The words a tab shows when Forager no longer answers it.
 export const NOT_RUNNING =
   "Forager is not running. Start Forager again from the app menu, then reload this tab.";
+const SESSION_NOT_RUNNING =
+  "Forager is not running. Start Forager again from the app menu, then choose Open session on the relay's card.";
 export const QUIT =
   "Forager has quit. Start Forager again from the app menu, then reload this tab.";
 
@@ -139,9 +141,10 @@ export function act(
 /// is returned as the error's text.
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (hasChannel(args)) await connect();
+  const sessionScope = globalThis.location?.pathname.match(/^\/session\/[0-9a-f]{64}(?=\/)/)?.[0];
   let response: Response;
   try {
-    response = await fetch(`/api/invoke/${encodeURIComponent(command)}`, {
+    response = await fetch(`${sessionScope ?? ""}/api/invoke/${encodeURIComponent(command)}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-forager-request": "1" },
       body: JSON.stringify(args ?? {}),
@@ -149,11 +152,15 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
     });
   } catch {
     // After a quit that worked the tab already says so: that stays.
-    if (!ended) showEnded(NOT_RUNNING);
-    throw NOT_RUNNING;
+    const message = sessionScope ? SESSION_NOT_RUNNING : NOT_RUNNING;
+    if (!ended) showEnded(message);
+    throw message;
   }
   const answer = await response.json().catch(() => null);
-  if (!response.ok) throw typeof answer === "string" ? answer : `Forager could not do ${command}.`;
+  if (!response.ok) {
+    if (sessionScope && response.status === 403 && typeof answer === "string") showEnded(answer);
+    throw typeof answer === "string" ? answer : `Forager could not do ${command}.`;
+  }
   if (ACTIONS.has(command) && answer && typeof answer === "object" && "action" in answer) {
     act(answer as Action);
     return undefined as T;
